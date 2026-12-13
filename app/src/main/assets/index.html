@@ -537,10 +537,7 @@
   boatFg.add(rope);
 
   // ---------- fish breaking the surface during the fight ----------
-  var jumpFish = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: true, depthWrite: false }));
-  jumpFish.center.set(0.5, 0.5);
-  jumpFish.visible = false;
-  scene.add(jumpFish);
+  var liveFish = null;
 
   var clickAcc = 0;
   var rodBend = 0.035;
@@ -595,6 +592,125 @@
       t.generateMipmaps = false;
       FISH_TEX[k] = t;
     })(_ft);
+  }
+
+
+  // opaque body textures
+  var FISH_BODY = [];
+  (function () {
+    for (var _bi = 0; _bi < FISH_DATA.length; _bi++) {
+      (function (k) {
+        var im = new Image();
+        im.onload = function () {
+          try {
+            var w = im.width, h = im.height;
+            var c1 = document.createElement('canvas'); c1.width = w; c1.height = h;
+            var x1 = c1.getContext('2d'); x1.drawImage(im, 0, 0);
+            var px = x1.getImageData(Math.floor(w * 0.42), Math.floor(h * 0.5), 1, 1).data;
+            var c = document.createElement('canvas'); c.width = w; c.height = h;
+            var x2 = c.getContext('2d');
+            x2.fillStyle = 'rgb(' + px[0] + ',' + px[1] + ',' + px[2] + ')';
+            x2.fillRect(0, 0, w, h);
+            x2.drawImage(im, 0, 0);
+            var t = new THREE.CanvasTexture(c);
+            t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+            FISH_BODY[k] = t;
+            if (liveFish && liveFish.userData.idx === k) {
+              liveFish.userData.body.material.map = t;
+              liveFish.userData.body.material.needsUpdate = true;
+            }
+          } catch (e) {}
+        };
+        im.src = FISH_DATA[k].img;
+      })(_bi);
+    }
+  })();
+
+  // ---------- real 3D swimming fish ----------
+  function makeFishGeo() {
+    var RINGS = 18, SEG = 14, pos = [], uv = [], idx = [];
+    for (var i = 0; i <= RINGS; i++) {
+      var t = i / RINGS;
+      var prof = Math.sin(Math.PI * (0.07 + 0.86 * t));
+      var x = (t - 0.5);
+      var ry = 0.5 * prof, rz = 0.095 * prof;
+      for (var j = 0; j <= SEG; j++) {
+        var a = j / SEG * Math.PI * 2, sy = Math.sin(a), cz = Math.cos(a);
+        pos.push(x, ry * sy, rz * cz);
+        uv.push(t, 0.5 + 0.33 * sy);
+      }
+    }
+    for (var i2 = 0; i2 < RINGS; i2++) {
+      for (var j2 = 0; j2 < SEG; j2++) {
+        var a1 = i2 * (SEG + 1) + j2, b1 = a1 + 1, c1 = a1 + SEG + 1, d1 = c1 + 1;
+        idx.push(a1, c1, b1, b1, c1, d1);
+      }
+    }
+    var noseStart = pos.length / 3;
+    pos.push(-0.53, 0, 0);
+    uv.push(0.02, 0.5);
+    for (var jn = 0; jn < SEG; jn++) { idx.push(noseStart, jn + 1, jn); }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function buildLiveFish() {
+    var mat = new THREE.MeshLambertMaterial({ map: FISH_BODY[0] || FISH_TEX[0], side: THREE.FrontSide });
+    var body = new THREE.Mesh(makeFishGeo(), mat);
+    var tVerts = [[0,0],[0.10,0.26],[0.40,0.34],[0.26,0.02],[0.40,-0.34],[0.10,-0.26]];
+    var tTri = [0,1,2, 0,2,3, 0,3,4, 0,4,5];
+    var tPos = [], tUv = [];
+    for (var tv = 0; tv < tVerts.length; tv++) {
+      var vx = tVerts[tv][0], vy = tVerts[tv][1];
+      tPos.push(vx, vy, 0);
+      tUv.push(0.70 + 0.30 * (vx / 0.40), 0.5 + 0.62 * (vy / 0.34));
+    }
+    var tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+    tg.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2));
+    tg.setIndex(tTri);
+    tg.computeVertexNormals();
+    var tail = new THREE.Mesh(tg, mat);
+    tail.position.set(0.46, 0, 0);
+    var g = new THREE.Group();
+    g.add(body); g.add(tail);
+    g.userData = { body: body, tail: tail, base: body.geometry.attributes.position.array.slice(0) };
+    g.visible = false;
+    scene.add(g);
+    return g;
+  }
+
+  function swimFish(time, amp) {
+    if (!liveFish || !liveFish.visible) return;
+    var body = liveFish.userData.body, geo = body.geometry;
+    var p = geo.attributes.position, base = liveFish.userData.base;
+    for (var i = 0; i < p.count; i++) {
+      var bx = base[i * 3], bz = base[i * 3 + 2];
+      var k = bx + 0.5;
+      var off = Math.sin(time * 9.5 - k * 5.4) * amp * (0.05 + k * k * 1.05);
+      p.array[i * 3 + 2] = bz + off;
+      p.array[i * 3] = bx - Math.abs(off) * 0.32 * k;
+    }
+    p.needsUpdate = true;
+    geo.computeVertexNormals();
+    liveFish.userData.tail.rotation.y = Math.sin(time * 9.5 - 5.4) * amp * 2.4;
+  }
+
+  function setLiveFish(idx) {
+    if (!liveFish) return;
+    var ar = (FISH_DATA[idx] && FISH_DATA[idx].ar) || 2.5;
+    var m = liveFish.userData.body.material;
+    m.map = FISH_BODY[idx] || FISH_TEX[idx];
+    m.needsUpdate = true;
+    var L = 2.75;
+    liveFish.userData.ar = ar;
+    liveFish.userData.idx = idx;
+    liveFish.scale.set(L, L / ar, L);
+    liveFish.visible = true;
   }
 
   // ---------- shoal: fish silhouettes just under the surface ----------
@@ -915,8 +1031,8 @@
     var f = FISH[fi];
     var w = f.w[0] + Math.random() * (f.w[1] - f.w[0]);
     currentFish = { n: f.n, w: w, idx: fi, pull: 0.35 + w * 0.06 };
-    jumpFish.material.map = FISH_TEX[fi];
-    jumpFish.material.needsUpdate = true;
+    if (!liveFish) liveFish = buildLiveFish();
+    setLiveFish(fi);
     S.state = 'fight'; S.tension = 0.35; S.progress = 0;
     ring.visible = false;
     tensWrap.style.opacity = '1'; progWrap.style.opacity = '1';
@@ -929,7 +1045,7 @@
 
   function endFight(win) {
     tensWrap.style.opacity = '0'; progWrap.style.opacity = '0';
-    jumpFish.visible = false;
+    if (!win && liveFish) liveFish.visible = false;
     floatMesh.visible = false;
     if (win) {
       caught++;
@@ -938,14 +1054,7 @@
       try { localStorage.setItem('fish_caught', String(caught)); localStorage.setItem('fish_best', String(best)); } catch (e) {}
       cardTitle.textContent = 'مسكت سمكة!';
       cardBody.textContent = currentFish.n + ' · ' + currentFish.w.toFixed(2) + ' كجم';
-      var fd = FISH_DATA[currentFish.idx];
-      fishSprite.material.map = FISH_TEX[currentFish.idx];
-      fishSprite.material.needsUpdate = true;
-      var fw = 2.20 + Math.min(0.55, currentFish.w * 0.06);
-      var fh = fw / fd.ar;
-      fishSprite.scale.set(fw, fh, 1);
-      fishSprite.position.set(0, 2.55, -4.2);
-      fishSprite.visible = true;
+      fishSprite.visible = false;
       splash(floatPos.x, 0.06, floatPos.z, 46, 1.35);
       ripple(floatPos.x, floatPos.z, 1.5);
       sfxSplash(1.2); sfxChime(true);
@@ -954,7 +1063,6 @@
       sfxChime(false);
       cardTitle.textContent = 'السمكة هربت';
       cardBody.textContent = 'الخيط اتقطع أو السمكة سابت';
-      fishSprite.visible = false;
     }
     card.classList.add('show');
     S.state = 'result'; S.resultT = 2.4;
@@ -964,6 +1072,7 @@
   function toIdle() {
     card.classList.remove('show');
     fishSprite.visible = false;
+    if (liveFish) liveFish.visible = false;
     S.state = 'idle'; S.tension = 0; S.progress = 0;
     setHint('اضغط وامسك، وسيب عشان ترمي');
   }
@@ -1076,19 +1185,22 @@
       floatPos.x += Math.sin(S.t * 3.1) * dt * 0.9;
       floatPos.z += dt * 0.35;
       floatPos.y = -0.05;
-      var jp = Math.sin(S.t * 3.2);
-      if (jp > 0.42) {
-        var fd2 = FISH_DATA[currentFish.idx] || { ar: 2.5 };
-        var fw2 = 1.55 + Math.min(0.55, currentFish.w * 0.05);
-        jumpFish.visible = true;
-        jumpFish.scale.set(fw2, fw2 / fd2.ar, 1);
-        jumpFish.position.set(floatPos.x, 0.04 + (jp - 0.42) * 1.35, floatPos.z);
-        jumpFish.material.rotation = -jp * 0.85;
-      } else if (jumpFish.visible) {
-        jumpFish.visible = false;
+      var jp = Math.sin(S.t * 2.6);
+      if (liveFish) {
+        var lx = floatPos.x + Math.sin(S.t * 1.9) * 0.42;
+        var lz = floatPos.z + Math.cos(S.t * 1.3) * 0.30;
+        var ly = 0.30 + Math.max(0, jp - 0.45) * 1.30;
+        liveFish.position.set(lx, ly, lz);
+        liveFish.rotation.set(Math.sin(S.t * 2.1) * 0.16, 0.25 + Math.sin(S.t * 1.6) * 0.30, Math.sin(S.t * 3.3) * 0.16);
+        swimFish(S.t, 0.30 + Math.min(0.22, S.tension * 0.25));
+      }
+      if (jp > 0.62 && !S._splashed) {
+        S._splashed = true;
         splash(floatPos.x, 0.05, floatPos.z, 16, 0.75);
         ripple(floatPos.x, floatPos.z, 0.75);
         sfxSplash(0.55);
+      } else if (jp <= 0.62) {
+        S._splashed = false;
       }
       if (S.tension >= 1.0 + GEAR.line().strength) endFight(false);
       else if (S.progress >= 1) endFight(true);
@@ -1096,8 +1208,12 @@
 
     if (S.state === 'result') {
       S.resultT -= dt;
-      if (fishSprite.visible) {
-        fishSprite.position.y = 2.55 + Math.sin(S.t * 2.0) * 0.06;
+      if (liveFish && liveFish.visible) {
+        var arR = liveFish.userData.ar || 2.5, Lr = 1.85;
+        liveFish.scale.set(Lr, Lr / arR, Lr);
+        liveFish.position.set(-0.55 + Math.sin(S.t * 0.8) * 0.10, 2.42 + Math.sin(S.t * 2.0) * 0.09, -5.6);
+        liveFish.rotation.set(Math.sin(S.t * 1.7) * 0.14, 0.15 + Math.sin(S.t * 0.7) * 0.55, Math.sin(S.t * 3.0) * 0.18);
+        swimFish(S.t * 1.35, 0.34);
       }
       if (S.resultT <= 0) toIdle();
     }
@@ -1144,6 +1260,7 @@
 
     // line
     var end = floatMesh.visible ? floatPos : rodTip.clone().add(new THREE.Vector3(0, -1.2, -1.4));
+    if (S.state === 'result' && liveFish && liveFish.visible) end = liveFish.position;
     var arr = lineGeo.attributes.position.array;
     arr[0] = rodTip.x; arr[1] = rodTip.y; arr[2] = rodTip.z;
     arr[3] = end.x; arr[4] = end.y; arr[5] = end.z;
