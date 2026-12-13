@@ -37,29 +37,30 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble debug APK
+      - name: Assemble release APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Rename and checksum APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk sayad-1.0.0.apk
-          ls -l sayad-1.0.0.apk
-          sha256sum sayad-1.0.0.apk | tee sayad-1.0.0.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk sayad-1.0.1.apk
+          ls -l sayad-1.0.1.apk
+          sha256sum sayad-1.0.1.apk | tee sayad-1.0.1.apk.sha256
 
       - name: Upload APK as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sayad-1.0.0-apk
-          path: sayad-1.0.0.apk
+          name: sayad-1.0.1-apk
+          path: sayad-1.0.1.apk
 
       - name: Publish release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: صياد v1.0.0
+          tag_name: v1.0.1
+          name: صياد v1.0.1
           body: |
-            لعبة صيد ثلاثية الأبعاد. حمّل الملف `sayad-1.0.0.apk` وثبّته على أندرويد.
-          files: sayad-1.0.0.apk
+            إصلاح قفل التطبيق أول ما يتفتح. التطبيق بقى يعرض سبب أي مشكلة على الشاشة بدل ما يقفل.
+            حمّل `sayad-1.0.1.apk` وثبّته. لو النسخة القديمة متثبتة، احذفها الأول.
+          files: sayad-1.0.1.apk
           fail_on_unmatched_files: true

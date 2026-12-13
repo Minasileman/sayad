@@ -11,16 +11,29 @@ android {
         applicationId = "com.mina.sayad"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
+    }
+
+    // One stable key for every build, so a new APK installs over the old one
+    // instead of being refused for a signature mismatch.
+    signingConfigs {
+        create("sayad") {
+            storeFile = rootProject.file("signing/sayad.jks")
+            storePassword = "sayad-2026-sign"
+            keyAlias = "sayad"
+            keyPassword = "sayad-2026-sign"
+        }
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("sayad")
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("sayad")
         }
     }
 

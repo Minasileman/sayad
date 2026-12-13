@@ -10,15 +10,16 @@
 ## البناء
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
-الملف الناتج: `app/build/outputs/apk/debug/app-debug.apk`
+الملف الناتج: `app/build/outputs/apk/release/app-release.apk`
 
-أو ارفع التغييرات إلى الفرع `main` وسيبني GitHub Actions الـ APK ويرفقها بإصدار `v1.0.0`.
+أو ارفع التغييرات إلى الفرع `main` وسيبني GitHub Actions الـ APK ويرفقها بإصدار `v1.0.1`.
 
 ## البنية
 
-- `MainActivity.kt`: شاشة واحدة ملء الشاشة فيها WebView يحمّل اللعبة من `assets`.
+- `MainActivity.kt`: شاشة واحدة ملء الشاشة فيها WebView يحمّل اللعبة من `assets`. أي خطأ في الإقلاع أو في WebView يظهر على الشاشة كنص بدل ما التطبيق يقفل.
+- `signing/sayad.jks`: مفتاح التوقيع الثابت، عشان أي نسخة جديدة تتركب فوق القديمة.
 - جافاسكريبت وتخزين DOM مفعّلان، التكبير مقفل، الخلفية داكنة، والاتجاه عمودي.
 - أشرطة النظام مخفية (immersive) حتى تملأ اللعبة الشاشة.
