@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Lets the diagnostic screen ask the package manager about the WebView
+         providers on Android 11+, where package visibility is restricted. -->
+    <queries>
+        <package android:name="com.google.android.webview" />
+        <package android:name="com.android.webview" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.google.android.trichromelibrary" />
+        <package android:name="com.google.android.webview.beta" />
+        <package android:name="com.google.android.webview.dev" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
