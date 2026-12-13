@@ -1056,6 +1056,9 @@
     currentFish = { n: sp.n, sci: sp.sci, rar: sp.rar, w: w, idx: fi, spec: sp };
     if (!liveFish) liveFish = buildLiveFish();
     setLiveFish(fi);
+    var t01 = (w - sp.w[0]) / Math.max(0.001, (sp.w[1] - sp.w[0]));
+    S.len = 1.05 + 1.55 * Math.pow(t01, 0.65);
+    liveFish.scale.set(S.len, S.len / (FISH_DATA[fi].ar || 2.5), S.len);
     S.state = 'fight'; S.tension = 0.35; S.progress = 0; S.stam = 1;
     ring.visible = false;
     tensWrap.style.opacity = '1'; progWrap.style.opacity = '1';
@@ -1228,7 +1231,7 @@
 
       if (liveFish) {
         var lx = floatPos.x + Math.sin(S.t * (1.4 + sp.speed * 0.06)) * (0.20 + 0.35 * stam);
-        var lz = floatPos.z + Math.cos(S.t * 1.1) * 0.26;
+        var lz = Math.max(floatPos.z, -7.5) + Math.cos(S.t * 1.1) * 0.26;
         var ly = 0.26 + Math.max(0, jp - 0.50) * 1.15 + tired * 0.05;
         liveFish.position.set(lx, ly, lz);
         liveFish.lookAt(camera.position.x, ly, camera.position.z);
@@ -1262,7 +1265,7 @@
     if (S.state === 'result') {
       S.resultT -= dt;
       if (liveFish && liveFish.visible) {
-        var arR = liveFish.userData.ar || 2.5, Lr = 1.55;
+        var arR = liveFish.userData.ar || 2.5, Lr = (S.len || 1.4) * 1.15;
         liveFish.scale.set(Lr, Lr / arR, Lr);
         var rx2 = -0.60 + Math.sin(S.t * 0.8) * 0.08, ry2 = 2.30 + Math.sin(S.t * 2.0) * 0.07;
         liveFish.position.set(rx2, ry2, -5.6);
