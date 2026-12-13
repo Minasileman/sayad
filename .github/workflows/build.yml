@@ -44,24 +44,24 @@ jobs:
 
       - name: Rename and checksum APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk sayad-1.2.1.apk
-          ls -l sayad-1.2.1.apk
-          sha256sum sayad-1.2.1.apk | tee sayad-1.2.1.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk sayad-1.3.0.apk
+          ls -l sayad-1.3.0.apk
+          sha256sum sayad-1.3.0.apk | tee sayad-1.3.0.apk.sha256
 
       - name: Upload APK as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sayad-1.2.1-apk
-          path: sayad-1.2.1.apk
+          name: sayad-1.3.0-apk
+          path: sayad-1.3.0.apk
 
       - name: Publish release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.1
-          name: صياد v1.2.1
+          tag_name: v1.3.0
+          name: صياد v1.3.0
           body: |
-            النسخة المصحّحة: حجم السمكة بقى متظبّط على وزنها الحقيقي، والقتال بقى في مسافة واضحة تشوف فيها السمكة.
+            النسخة الجديدة: كتالوج كامل لعشر سنارات (تلسكوبي، كربون، فايبر، سيرف كاستنج، سبيننج، بايت كاستنج، فيدر، ماتش، كارب، باور) بالطول وقوة الخيط والفرامل ومدى الرمي، وكل ده بيأثر على اللعبة فعلاً: مسافة الرمي، وقوة الخيط قبل ما يتقطع، وسرعة سحب الخيط، وشكل السنارة في الشاشة بيتغير.
 
             التطبيق بيفتح على اللعبة على طول. لو حصلت مشكلة في التشغيل، بيعرض شاشة فيها السبب والتفاصيل بدل ما يقفل.
-          files: sayad-1.2.1.apk
+          files: sayad-1.3.0.apk
           fail_on_unmatched_files: true
