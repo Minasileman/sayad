@@ -247,7 +247,8 @@
         uShal: { value: new THREE.Color(0x11505c) },
         uSkyLow: { value: new THREE.Color(0xa6c2d6) },
         uSkyHigh: { value: new THREE.Color(0x2f74ad) },
-        uHaze: { value: new THREE.Color(0xb9cdd6) }
+        uHaze: { value: new THREE.Color(0xb9cdd6) },
+        uBob: { value: new THREE.Vector2(0, 0) }, uBobOn: { value: 0 }
       },
       vertexShader: [
         'uniform float uTime; uniform float uAmp;',
@@ -275,7 +276,7 @@
       ].join('\n'),
       fragmentShader: [
         'uniform vec3 uDeep; uniform vec3 uShal; uniform vec3 uSkyLow; uniform vec3 uSkyHigh; uniform vec3 uHaze;',
-        'uniform vec3 uSun; uniform float uTime;',
+        'uniform vec3 uSun; uniform float uTime; uniform vec2 uBob; uniform float uBobOn;',
         'varying vec3 vW; varying vec3 vN; varying float vH;',
         'void main(){',
         '  vec3 N = normalize(vN);',
@@ -288,7 +289,11 @@
 '  float gz = cos(wq.y * 2.55 - uTime * 1.85) * 1.28 * 0.50',
 '           + cos((wq.x - wq.y) * 5.10 - uTime * 2.05) * 2.55 * 0.24',
 '           + cos(wq.y * 11.30 + uTime * 3.45) * 5.65 * 0.09;',
-'  N = normalize(N + vec3(gx, 0.0, gz) * 0.048 * fade);',
+        '  N = normalize(N + vec3(gx, 0.0, gz) * 0.048 * fade);',
+        '  vec2 bp = vW.xz - uBob; float br = length(bp) + 0.0001;',
+        '  float ring = sin(br * 6.6 - uTime * 6.2) * exp(-br * 0.42);',
+        '  vec2 bdir = bp / br;',
+        '  N = normalize(N + vec3(bdir.x, 0.0, bdir.y) * ring * 0.30 * uBobOn * smoothstep(0.02, 0.35, br));',
 '  float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);',
         '  fres = 0.02 + 0.78 * fres;',
         '  vec3 R = reflect(-V, N);',
@@ -310,7 +315,7 @@
       ].join('\n')
     });
   }
-  var waterMat = makeWaterMat(1.0, 1);
+  var waterMat = makeWaterMat(0.82, 1);
   var waterGeo = new THREE.PlaneGeometry(360, 360, 180, 180);
   waterGeo.rotateX(-Math.PI / 2);
   var water = new THREE.Mesh(waterGeo, waterMat);
@@ -337,6 +342,7 @@
   var matMetal = new THREE.MeshPhongMaterial({ color: 0xaab5b9, shininess: 180, specular: 0xffffff });
   var matDark  = new THREE.MeshPhongMaterial({ color: 0x1e2427, shininess: 150, specular: 0xd2e0e6 });
   var matGuide = new THREE.MeshPhongMaterial({ color: 0xd3dee2, shininess: 220, specular: 0xffffff });
+  var matReelBody = new THREE.MeshPhongMaterial({ color: 0x22262b, shininess: 150, specular: 0x8fa3ad });
 
   // butt cap
   var butt = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.028, 0.055, 16), matDark);
@@ -417,7 +423,7 @@
   stem.position.set(0, -0.012, 0.036);
   reel.add(stem);
 
-  var rBody = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.043, 0.082, 18), matDark);
+  var rBody = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.043, 0.082, 18), matReelBody);
   rBody.rotation.x = Math.PI / 2;
   rBody.position.set(0, -0.040, 0.058);
   reel.add(rBody);
@@ -431,7 +437,7 @@
   rotorGrp.position.set(0, -0.040, 0.058);
   reel.add(rotorGrp);
 
-  var rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.034, 0.052, 18), matMetal);
+  var rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.034, 0.052, 18), matReelBody);
   rotor.position.set(0, 0.040, 0);
   rotorGrp.add(rotor);
 
@@ -468,7 +474,35 @@
   camera.add(rod);
 
   // ---------- boat bow in the foreground ----------
-  var woodMat = new THREE.MeshPhongMaterial({ color: 0x33220f, shininess: 16, specular: 0x2e2110 });
+  function makeWoodTex() {
+    var cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    var g = cv.getContext('2d');
+    var N = 8, w = 512 / N;
+    for (var i = 0; i < N; i++) {
+      var t = 0.86 + Math.random() * 0.28;
+      var r = Math.floor(118 * t), gg = Math.floor(84 * t), b = Math.floor(48 * t);
+      g.fillStyle = 'rgb(' + r + ',' + gg + ',' + b + ')';
+      g.fillRect(i * w, 0, w + 1, 512);
+      for (var k = 0; k < 60; k++) {
+        var y0 = Math.random() * 512;
+        g.strokeStyle = 'rgba(' + Math.floor(r * 0.72) + ',' + Math.floor(gg * 0.66) + ',' + Math.floor(b * 0.6) + ',' + (0.10 + Math.random() * 0.30) + ')';
+        g.lineWidth = 0.6 + Math.random() * 1.7;
+        g.beginPath();
+        g.moveTo(i * w, y0);
+        g.bezierCurveTo(i * w + w * 0.35, y0 + (Math.random() - 0.5) * 9, i * w + w * 0.7, y0 + (Math.random() - 0.5) * 9, i * w + w, y0 + (Math.random() - 0.5) * 6);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(28,18,8,0.55)';
+      g.fillRect(i * w, 0, 1.6, 512);
+    }
+    var tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(0.42, 0.42);
+    tex.anisotropy = 4;
+    return tex;
+  }
+  var woodTex = makeWoodTex();
+  var woodMat = new THREE.MeshPhongMaterial({ color: 0xd8c3a2, map: woodTex, shininess: 22, specular: 0x3a2c18 });
   var woodDark = new THREE.MeshPhongMaterial({ color: 0x150e06, shininess: 8, specular: 0x1a1208 });
   var brassMat = new THREE.MeshPhongMaterial({ color: 0x8e7038, shininess: 190, specular: 0xfff0c8 });
 
@@ -675,7 +709,10 @@
     pos.push(0.52, 0, 0); uv.push(0.98, 0.5);
     var tailBase = RINGS * (SEG + 1);
     for (var ct = 0; ct < SEG; ct++) idx.push(nTail, tailBase + ct, tailBase + ct + 1);
+    var eyePx = Math.round(w * 0.20);
+    var eyeHH = Math.max(2, (bots[eyePx] - tops[eyePx]) / 2) / w;
     var g = new THREE.BufferGeometry();
+    g.userData = { eyeHH: eyeHH, eyeHD: eyeHH * 0.52 };
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
     g.setIndex(idx);
@@ -700,7 +737,13 @@
             if (sn < 10) { sr = 110; sg = 105; sb = 92; sn = 1; }
             var c = document.createElement('canvas'); c.width = w; c.height = h;
             var x2 = c.getContext('2d');
-            x2.fillStyle = 'rgb(' + Math.round(sr / sn) + ',' + Math.round(sg / sn) + ',' + Math.round(sb / sn) + ')';
+            var ar = sr / sn, ag = sg / sn, ab = sb / sn;
+            var grd = x2.createLinearGradient(0, 0, 0, h);
+            grd.addColorStop(0.00, 'rgb(' + Math.round(ar * 0.56) + ',' + Math.round(ag * 0.58) + ',' + Math.round(ab * 0.62) + ')');
+            grd.addColorStop(0.30, 'rgb(' + Math.round(ar * 0.78) + ',' + Math.round(ag * 0.79) + ',' + Math.round(ab * 0.82) + ')');
+            grd.addColorStop(0.55, 'rgb(' + Math.round(ar) + ',' + Math.round(ag) + ',' + Math.round(ab) + ')');
+            grd.addColorStop(1.00, 'rgb(' + Math.round(ar * 1.16) + ',' + Math.round(ag * 1.12) + ',' + Math.round(ab * 1.06) + ')');
+            x2.fillStyle = grd;
             x2.fillRect(0, 0, w, h);
             x2.drawImage(im, 0, 0);
             var t = new THREE.CanvasTexture(c);
@@ -715,12 +758,28 @@
     }
   })();
 
+  var eyeMat = new THREE.MeshPhongMaterial({ color: 0x0b0c0e, shininess: 220, specular: 0xffffff });
+  var eyeRingMat = new THREE.MeshPhongMaterial({ color: 0xc9b271, shininess: 60, specular: 0x554422 });
   function buildLiveFish() {
-    var mat = new THREE.MeshBasicMaterial({ map: FISH_BODY[0] || FISH_TEX[0], side: THREE.DoubleSide });
+    var mat = new THREE.MeshPhongMaterial({ map: FISH_BODY[0] || FISH_TEX[0], side: THREE.DoubleSide, shininess: 34, specular: 0x2c3a44 });
     var mesh = new THREE.Mesh(FISH_GEO[0] || new THREE.BoxGeometry(1, 0.3, 0.12), mat);
     var g = new THREE.Group();
     g.add(mesh);
-    g.userData = { mesh: mesh, idx: -1, base: null };
+    var eyes = new THREE.Group();
+    for (var es = -1; es <= 1; es += 2) {
+      var ring = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), eyeRingMat);
+      var ball = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), eyeMat);
+      ring.scale.set(0.055, 0.055, 0.030);
+      ball.scale.set(0.040, 0.040, 0.024);
+      ring.position.set(-0.285, 0.055, es * 0.052);
+      ball.position.set(-0.283, 0.055, es * 0.060);
+      eyes.add(ring); eyes.add(ball);
+    }
+    var mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), eyeMat);
+    mouth.scale.set(0.020, 0.034, 0.030);
+    mouth.position.set(-0.487, -0.006, 0);
+    g.add(eyes); g.add(mouth);
+    g.userData = { mesh: mesh, idx: -1, base: null, eyes: eyes, mouth: mouth };
     g.visible = false;
     scene.add(g);
     return g;
@@ -879,17 +938,46 @@
     src.connect(lp); lp.connect(g); g.connect(MG);
     src.start(t0); src.stop(t0 + 0.42);
   }
-  function sfxTick() {
+  var NOISE_S = null, whirr = null;
+  function noiseShort() {
+    if (NOISE_S) return NOISE_S;
+    var n = Math.floor(AC.sampleRate * 0.09);
+    var b = AC.createBuffer(1, n, AC.sampleRate);
+    var d = b.getChannelData(0);
+    for (var i = 0; i < n; i++) {
+      var k = 1 - i / n;
+      d[i] = (Math.random() * 2 - 1) * (0.35 + 0.65 * k) * k;
+    }
+    NOISE_S = b;
+    return b;
+  }
+  function whirrInit() {
+    if (!AC || whirr) return;
+    try {
+      var src = AC.createBufferSource(); src.buffer = noiseBuf(1.2); src.loop = true;
+      var bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.6; bp.frequency.value = 760;
+      var g = AC.createGain(); g.gain.value = 0;
+      src.connect(bp); bp.connect(g); g.connect(MG);
+      src.start(0);
+      whirr = { g: g, bp: bp };
+    } catch (e) { whirr = null; }
+  }
+  // one mechanical click of the reel: drag clicker or gear tooth
+  function sfxReelClick(vol, bright) {
     if (!AC) return;
     var t0 = AC.currentTime;
-    var o = AC.createOscillator(); o.type = 'square'; o.frequency.value = 1500 + Math.random() * 500;
+    var src = AC.createBufferSource(); src.buffer = noiseShort();
+    var bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 6.5;
+    bp.frequency.value = bright ? (3300 + Math.random() * 1100) : (1700 + Math.random() * 500);
+    var hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 850;
     var g = AC.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.035, t0 + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
-    o.connect(g); g.connect(MG);
-    o.start(t0); o.stop(t0 + 0.06);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.0025);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + (bright ? 0.028 : 0.020));
+    src.connect(bp); bp.connect(hp); hp.connect(g); g.connect(MG);
+    src.start(t0); src.stop(t0 + 0.05);
   }
+  function sfxTick() { sfxReelClick(0.055, true); }
   function sfxChime(win) {
     if (!AC) return;
     var t0 = AC.currentTime;
@@ -929,16 +1017,16 @@
   // ---------- gear ----------
   var GEAR_DEFS = {
     rod: [
-      { id: 'r1',  n: 'عود تلسكوبي',    st: '٣.٦م · خيط ٨كجم · رمية ٣٥م',  len: 3.6, kg: 8,  dragKg: 5,  range: 35, col: 0x141a1d, hc: 0xb08a5e, cost: 0,    rar: 'شائع' },
-      { id: 'r2',  n: 'عود كربون',      st: '٢.٧م · خيط ١٢كجم · رمية ٥٥م', len: 2.7, kg: 12, dragKg: 8,  range: 55, col: 0x16202e, hc: 0xb08a5e, cost: 150,  rar: 'غير شائع' },
-      { id: 'r3',  n: 'عود فايبر جلاس', st: '٣.٠م · خيط ١٥كجم · رمية ٤٠م', len: 3.0, kg: 15, dragKg: 10, range: 40, col: 0x1b2a1c, hc: 0xb08a5e, cost: 220,  rar: 'غير شائع' },
-      { id: 'r4',  n: 'عود صيد الشاطئ', st: '٤.٢م · خيط ١٨كجم · رمية ٩٠م', len: 4.2, kg: 18, dragKg: 12, range: 90, col: 0x20242a, hc: 0x2a2e33, cost: 500,  rar: 'نادر' },
-      { id: 'r5',  n: 'عود سبيننج',     st: '٢.٤م · خيط ١٠كجم · رمية ٥٠م', len: 2.4, kg: 10, dragKg: 7,  range: 50, col: 0x2a1418, hc: 0xb08a5e, cost: 450,  rar: 'نادر' },
-      { id: 'r6',  n: 'عود بايت كاستنج', st: '٢.١م · خيط ٢٠كجم · رمية ٦٥م', len: 2.1, kg: 20, dragKg: 14, range: 65, col: 0x241d0e, hc: 0x2a2e33, cost: 900,  rar: 'ملحمي' },
-      { id: 'r7',  n: 'عود فيدر',       st: '٣.٣م · خيط ١٤كجم · رمية ٦٠م', len: 3.3, kg: 14, dragKg: 9,  range: 60, col: 0x1a2a1e, hc: 0x2a2e33, cost: 600,  rar: 'نادر' },
-      { id: 'r8',  n: 'عود ماتش',       st: '٣.٩م · خيط ٧كجم · رمية ٤٥م',  len: 3.9, kg: 7,  dragKg: 4,  range: 45, col: 0x221a2e, hc: 0xb08a5e, cost: 250,  rar: 'غير شائع' },
-      { id: 'r9',  n: 'عود كارب',       st: '٣.٦م · خيط ٢٢كجم · رمية ٨٠م', len: 3.6, kg: 22, dragKg: 16, range: 80, col: 0x2a2408, hc: 0xb08a5e, cost: 1200, rar: 'ملحمي' },
-      { id: 'r10', n: 'عود باور',       st: '٢.٧م · خيط ٣٠كجم · رمية ٧٠م', len: 2.7, kg: 30, dragKg: 22, range: 70, col: 0x0e1a2e, hc: 0x2a2e33, cost: 2000, rar: 'أسطوري' }
+      { id: 'r1',  n: 'عود تلسكوبي',    st: '٣.٦م · خيط ٨كجم · رمية ٣٥م',  len: 3.6, kg: 8,  dragKg: 5,  range: 35, col: 0x1b4a8f, rc: 0x1d4f9a, hc: 0x22262b, cost: 0,    rar: 'شائع' },
+      { id: 'r2',  n: 'عود كربون',      st: '٢.٧م · خيط ١٢كجم · رمية ٥٥م', len: 2.7, kg: 12, dragKg: 8,  range: 55, col: 0x1a1c1f, rc: 0x8e2020, hc: 0xb08a5e, cost: 150,  rar: 'غير شائع' },
+      { id: 'r3',  n: 'عود فايبر جلاس', st: '٣.٠م · خيط ١٥كجم · رمية ٤٠م', len: 3.0, kg: 15, dragKg: 10, range: 40, col: 0x2f6b32, rc: 0x2c6b30, hc: 0xb08a5e, cost: 220,  rar: 'غير شائع' },
+      { id: 'r4',  n: 'عود صيد الشاطئ', st: '٤.٢م · خيط ١٨كجم · رمية ٩٠م', len: 4.2, kg: 18, dragKg: 12, range: 90, col: 0x16181b, rc: 0x1a1d20, hc: 0x2a2e33, cost: 500,  rar: 'نادر' },
+      { id: 'r5',  n: 'عود سبيننج',     st: '٢.٤م · خيط ١٠كجم · رمية ٥٠م', len: 2.4, kg: 10, dragKg: 7,  range: 50, col: 0x7a1f22, rc: 0x1a1d20, hc: 0xb08a5e, cost: 450,  rar: 'نادر' },
+      { id: 'r6',  n: 'عود بايت كاستنج', st: '٢.١م · خيط ٢٠كجم · رمية ٦٥م', len: 2.1, kg: 20, dragKg: 14, range: 65, col: 0x5a1518, rc: 0x8e2020, hc: 0x2a2e33, cost: 900,  rar: 'ملحمي' },
+      { id: 'r7',  n: 'عود فيدر',       st: '٣.٣م · خيط ١٤كجم · رمية ٦٠م', len: 3.3, kg: 14, dragKg: 9,  range: 60, col: 0x1f4a2c, rc: 0x2c6b30, hc: 0x2a2e33, cost: 600,  rar: 'نادر' },
+      { id: 'r8',  n: 'عود ماتش',       st: '٣.٩م · خيط ٧كجم · رمية ٤٥م',  len: 3.9, kg: 7,  dragKg: 4,  range: 45, col: 0x8a6234, rc: 0x1d4f9a, hc: 0xb08a5e, cost: 250,  rar: 'غير شائع' },
+      { id: 'r9',  n: 'عود كارب',       st: '٣.٦م · خيط ٢٢كجم · رمية ٨٠م', len: 3.6, kg: 22, dragKg: 16, range: 80, col: 0x3a2a16, rc: 0x1a1d20, hc: 0xb08a5e, cost: 1200, rar: 'ملحمي' },
+      { id: 'r10', n: 'عود باور',       st: '٢.٧م · خيط ٣٠كجم · رمية ٧٠م', len: 2.7, kg: 30, dragKg: 22, range: 70, col: 0x1c4a94, rc: 0x1d4f9a, hc: 0x2a2e33, cost: 2000, rar: 'أسطوري' }
     ],
     line: [
       { id: 'l1', n: 'خيط 4 رطل', st: 'يتحمل توتر عادي', strength: 0.00, cost: 0 },
@@ -978,6 +1066,7 @@
     if (!d || !rod) return;
     rod.scale.y = d.len / 3.6;
     matBlank.color.setHex(d.col || 0x141a1d);
+    matReelBody.color.setHex(d.rc || 0x22262b);
     matCork.color.setHex(d.hc || 0xb08a5e);
     matCorkD.color.setHex(d.hc ? Math.max(0, d.hc - 0x101010) : 0x8a6a44);
   }
@@ -1063,7 +1152,7 @@
     S.state = 'cast';
     floatMesh.visible = true;
     setHint('');
-    audioInit(); sfxWhoosh();
+    audioInit(); whirrInit(); sfxWhoosh();
   }
 
   function beginWait() {
@@ -1190,7 +1279,7 @@
     var bendTarget = 0.060 + Math.sin(S.t * 1.15) * 0.012;
     if (S.state === 'charge') bendTarget += 0.09 * (1 - S.power);
     if (casting) bendTarget += 0.15;
-    if (S.state === 'fight') bendTarget += 0.26 + S.tension * 0.40;
+    if (S.state === 'fight') bendTarget += 0.34 + S.tension * 0.52;
     rodBend += (bendTarget - rodBend) * Math.min(1, dt * 7);
     for (var bn = 0; bn < rodNodes.length; bn++) {
       var wn = bendW[bn] / bendSum;
@@ -1205,7 +1294,15 @@
     rotorGrp.rotation.y += spin * 1.7;
     if (spin > 0) {
       clickAcc += spin;
-      if (clickAcc > 0.55) { clickAcc = 0; sfxTick(); }
+      if (clickAcc > 0.55) { clickAcc = 0; sfxReelClick(0.048 + Math.random() * 0.012, true); }
+    }
+    if (whirr) {
+      var wTarget = spin > 0 ? 0.030 : 0;
+      whirr.g.gain.value += (wTarget - whirr.g.gain.value) * Math.min(1, dt * 9);
+    }
+    if (S.state === 'fight' && !S.hold) {
+      S.dragAcc = (S.dragAcc || 0) + dt * (5.5 + S.tension * 13);
+      if (S.dragAcc > 1) { S.dragAcc = 0; sfxReelClick(0.030 + Math.random() * 0.010, false); }
     }
 
     // rod tip world position
@@ -1215,7 +1312,7 @@
     // camera bob
     var wantCam = (S.state === 'fight' || S.state === 'bite' || S.state === 'result') ? 1 : 0;
     S.camK = (S.camK || 0) + (wantCam - (S.camK || 0)) * Math.min(1, dt * 2.2);
-    var camY = 1.62 - 0.78 * S.camK;
+    var camY = 1.62 - 1.14 * S.camK;
     camera.position.y = camY + Math.sin(S.t * 1.4) * 0.030;
     camera.position.z = -0.10 * S.camK;
     camera.rotation.x = -0.045 - 0.055 * S.camK;
@@ -1396,7 +1493,9 @@
     lineGeo.attributes.position.needsUpdate = true;
 
     floatMesh.position.copy(floatPos);
+    waterMat.uniforms.uBob.value.set(floatPos.x, floatPos.z);
     floatMesh.visible = floatMesh.visible && (S.state === 'cast' || S.state === 'wait' || S.state === 'bite' || S.state === 'fight');
+    waterMat.uniforms.uBobOn.value = floatMesh.visible ? 1 : 0;
 
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
