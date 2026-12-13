@@ -44,24 +44,24 @@ jobs:
 
       - name: Rename and checksum APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk sayad-1.0.5.apk
-          ls -l sayad-1.0.5.apk
-          sha256sum sayad-1.0.5.apk | tee sayad-1.0.5.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk sayad-1.0.6.apk
+          ls -l sayad-1.0.6.apk
+          sha256sum sayad-1.0.6.apk | tee sayad-1.0.6.apk.sha256
 
       - name: Upload APK as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sayad-1.0.5-apk
-          path: sayad-1.0.5.apk
+          name: sayad-1.0.6-apk
+          path: sayad-1.0.6.apk
 
       - name: Publish release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
-          name: صياد v1.0.5
+          tag_name: v1.0.6
+          name: صياد v1.0.6
           body: |
-            النسخة الجديدة: أرضية قارب داكنة في مقدمة الشاشة، والسمكة بقت تطلع فوق سطح الماية وتعمل رشّاش وهي بتتقاوم.
+            النسخة الجديدة: مقدمة قارب خشبية حقيقية في الشاشة (قوس بارز، فواصل ألواح، حواجز جانبية، كلاّب نحاسي)، والسمكة بتطلع فوق الماية وتعمل رشّاش وهي بتتقاوم.
 
             التطبيق بيفتح على اللعبة على طول. لو حصلت مشكلة في التشغيل، بيعرض شاشة فيها السبب والتفاصيل بدل ما يقفل.
-          files: sayad-1.0.5.apk
+          files: sayad-1.0.6.apk
           fail_on_unmatched_files: true

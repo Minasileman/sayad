@@ -463,25 +463,74 @@
   rod.scale.setScalar(0.62);
   camera.add(rod);
 
-  // ---------- boat deck in the foreground ----------
-  var deckMat = new THREE.MeshPhongMaterial({ color: 0x150e06, shininess: 26, specular: 0x2a1a0a });
-  var deckMat2 = new THREE.MeshPhongMaterial({ color: 0x0d0904, shininess: 14, specular: 0x20140a });
+  // ---------- boat bow in the foreground ----------
+  var woodMat = new THREE.MeshPhongMaterial({ color: 0x33220f, shininess: 16, specular: 0x2e2110 });
+  var woodDark = new THREE.MeshPhongMaterial({ color: 0x150e06, shininess: 8, specular: 0x1a1208 });
+  var brassMat = new THREE.MeshPhongMaterial({ color: 0x8e7038, shininess: 190, specular: 0xfff0c8 });
+
   var boatFg = new THREE.Group();
-  var deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.16, 1.9), deckMat);
-  deck.position.set(0, -0.880, -2.60);
-  boatFg.add(deck);
-  for (var dk = 0; dk < 6; dk++) {
-    var pl = new THREE.Mesh(new THREE.BoxGeometry(4.16, 0.014, 0.016), deckMat2);
-    pl.position.set(0, -0.796, -1.86 - dk * 0.32);
-    boatFg.add(pl);
-  }
-  var bowTrim = new THREE.Mesh(new THREE.BoxGeometry(4.24, 0.055, 0.075), new THREE.MeshPhongMaterial({ color: 0x33240f, shininess: 46, specular: 0x4a3520 }));
-  bowTrim.position.set(0, -0.790, -1.74);
-  boatFg.add(bowTrim);
-  var rim = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.09, 0.06), deckMat2);
-  rim.position.set(0, -0.775, -3.48);
-  boatFg.add(rim);
+  boatFg.position.y = -0.80;
   camera.add(boatFg);
+
+  var bowShape = new THREE.Shape();
+  bowShape.moveTo(-0.82, 0.55);
+  bowShape.lineTo(-0.80, 0.0);
+  bowShape.lineTo(-0.70, -0.55);
+  bowShape.lineTo(-0.52, -1.05);
+  bowShape.lineTo(-0.30, -1.50);
+  bowShape.lineTo(0.0, -1.82);
+  bowShape.lineTo(0.30, -1.50);
+  bowShape.lineTo(0.52, -1.05);
+  bowShape.lineTo(0.70, -0.55);
+  bowShape.lineTo(0.80, 0.0);
+  bowShape.lineTo(0.82, 0.55);
+  bowShape.closePath();
+  var deckGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.13, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.022, bevelSegments: 2 });
+  deckGeo.rotateX(Math.PI / 2);
+  var deck = new THREE.Mesh(deckGeo, woodMat);
+  boatFg.add(deck);
+
+  function seam(x0, x1, len) {
+    var pts = [];
+    for (var i = 0; i <= 8; i++) {
+      var t = i / 8;
+      pts.push(new THREE.Vector3(x0 + (x1 - x0) * t * t, 0.006, -t * len));
+    }
+    var c = new THREE.CatmullRomCurve3(pts);
+    return new THREE.Mesh(new THREE.TubeGeometry(c, 26, 0.012, 5, false), woodDark);
+  }
+  boatFg.add(seam(-0.60, -0.13, 1.50));
+  boatFg.add(seam(-0.30, -0.06, 1.72));
+  boatFg.add(seam(0.00, 0.00, 1.80));
+  boatFg.add(seam(0.30, 0.06, 1.72));
+  boatFg.add(seam(0.60, 0.13, 1.50));
+
+  function rail(sx) {
+    var pts = [];
+    for (var i = 0; i <= 10; i++) {
+      var t = i / 10;
+      var x = sx * (0.82 - 0.82 * t * t * 0.98);
+      var z = -t * 1.82;
+      pts.push(new THREE.Vector3(x, 0.02, z));
+    }
+    var c = new THREE.CatmullRomCurve3(pts);
+    return new THREE.Mesh(new THREE.TubeGeometry(c, 30, 0.045, 7, false), woodMat);
+  }
+  boatFg.add(rail(-1));
+  boatFg.add(rail(1));
+
+  var cleat = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), brassMat);
+  cleat.position.set(0, 0.06, -1.52);
+  boatFg.add(cleat);
+  var cleat2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.17, 10), brassMat);
+  cleat2.rotation.z = Math.PI / 2;
+  cleat2.position.set(0, 0.075, -1.52);
+  boatFg.add(cleat2);
+
+  var rope = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.024, 8, 20), new THREE.MeshPhongMaterial({ color: 0x8a7f63, shininess: 8 }));
+  rope.rotation.x = -Math.PI / 2;
+  rope.position.set(-0.30, 0.035, -1.20);
+  boatFg.add(rope);
 
   // ---------- fish breaking the surface during the fight ----------
   var jumpFish = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), new THREE.MeshPhongMaterial({ color: 0x9aadb0, shininess: 110, specular: 0xffffff }));
