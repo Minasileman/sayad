@@ -537,8 +537,8 @@
   boatFg.add(rope);
 
   // ---------- fish breaking the surface during the fight ----------
-  var jumpFish = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), new THREE.MeshPhongMaterial({ color: 0x9aadb0, shininess: 110, specular: 0xffffff }));
-  jumpFish.scale.set(1.5, 0.5, 0.55);
+  var jumpFish = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: true, depthWrite: false }));
+  jumpFish.center.set(0.5, 0.5);
   jumpFish.visible = false;
   scene.add(jumpFish);
 
@@ -915,6 +915,8 @@
     var f = FISH[fi];
     var w = f.w[0] + Math.random() * (f.w[1] - f.w[0]);
     currentFish = { n: f.n, w: w, idx: fi, pull: 0.35 + w * 0.06 };
+    jumpFish.material.map = FISH_TEX[fi];
+    jumpFish.material.needsUpdate = true;
     S.state = 'fight'; S.tension = 0.35; S.progress = 0;
     ring.visible = false;
     tensWrap.style.opacity = '1'; progWrap.style.opacity = '1';
@@ -1075,10 +1077,13 @@
       floatPos.z += dt * 0.35;
       floatPos.y = -0.05;
       var jp = Math.sin(S.t * 3.2);
-      if (jp > 0.5) {
+      if (jp > 0.42) {
+        var fd2 = FISH_DATA[currentFish.idx] || { ar: 2.5 };
+        var fw2 = 1.55 + Math.min(0.55, currentFish.w * 0.05);
         jumpFish.visible = true;
-        jumpFish.position.set(floatPos.x, 0.04 + (jp - 0.5) * 0.95, floatPos.z);
-        jumpFish.rotation.set(0, S.t * 2.2, -jp * 0.85);
+        jumpFish.scale.set(fw2, fw2 / fd2.ar, 1);
+        jumpFish.position.set(floatPos.x, 0.04 + (jp - 0.42) * 1.35, floatPos.z);
+        jumpFish.material.rotation = -jp * 0.85;
       } else if (jumpFish.visible) {
         jumpFish.visible = false;
         splash(floatPos.x, 0.05, floatPos.z, 16, 0.75);
