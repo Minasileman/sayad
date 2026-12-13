@@ -44,24 +44,24 @@ jobs:
 
       - name: Rename and checksum APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk sayad-1.0.4.apk
-          ls -l sayad-1.0.4.apk
-          sha256sum sayad-1.0.4.apk | tee sayad-1.0.4.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk sayad-1.0.5.apk
+          ls -l sayad-1.0.5.apk
+          sha256sum sayad-1.0.5.apk | tee sayad-1.0.5.apk.sha256
 
       - name: Upload APK as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sayad-1.0.4-apk
-          path: sayad-1.0.4.apk
+          name: sayad-1.0.5-apk
+          path: sayad-1.0.5.apk
 
       - name: Publish release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.4
-          name: صياد v1.0.4
+          tag_name: v1.0.5
+          name: صياد v1.0.5
           body: |
-            النسخة الجديدة من اللعبة: مية وأمواج وسحاب وشط وسمك تحت الماية ورشّاش مية وصوت.
+            النسخة الجديدة: أرضية قارب داكنة في مقدمة الشاشة، والسمكة بقت تطلع فوق سطح الماية وتعمل رشّاش وهي بتتقاوم.
 
             التطبيق بيفتح على اللعبة على طول. لو حصلت مشكلة في التشغيل، بيعرض شاشة فيها السبب والتفاصيل بدل ما يقفل.
-          files: sayad-1.0.4.apk
+          files: sayad-1.0.5.apk
           fail_on_unmatched_files: true

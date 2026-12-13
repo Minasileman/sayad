@@ -463,6 +463,32 @@
   rod.scale.setScalar(0.62);
   camera.add(rod);
 
+  // ---------- boat deck in the foreground ----------
+  var deckMat = new THREE.MeshPhongMaterial({ color: 0x150e06, shininess: 26, specular: 0x2a1a0a });
+  var deckMat2 = new THREE.MeshPhongMaterial({ color: 0x0d0904, shininess: 14, specular: 0x20140a });
+  var boatFg = new THREE.Group();
+  var deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.16, 1.9), deckMat);
+  deck.position.set(0, -0.880, -2.60);
+  boatFg.add(deck);
+  for (var dk = 0; dk < 6; dk++) {
+    var pl = new THREE.Mesh(new THREE.BoxGeometry(4.16, 0.014, 0.016), deckMat2);
+    pl.position.set(0, -0.796, -1.86 - dk * 0.32);
+    boatFg.add(pl);
+  }
+  var bowTrim = new THREE.Mesh(new THREE.BoxGeometry(4.24, 0.055, 0.075), new THREE.MeshPhongMaterial({ color: 0x33240f, shininess: 46, specular: 0x4a3520 }));
+  bowTrim.position.set(0, -0.790, -1.74);
+  boatFg.add(bowTrim);
+  var rim = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.09, 0.06), deckMat2);
+  rim.position.set(0, -0.775, -3.48);
+  boatFg.add(rim);
+  camera.add(boatFg);
+
+  // ---------- fish breaking the surface during the fight ----------
+  var jumpFish = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), new THREE.MeshPhongMaterial({ color: 0x9aadb0, shininess: 110, specular: 0xffffff }));
+  jumpFish.scale.set(1.5, 0.5, 0.55);
+  jumpFish.visible = false;
+  scene.add(jumpFish);
+
   var clickAcc = 0;
   var rodBend = 0.035;
   var bendW = [];
@@ -836,6 +862,7 @@
 
   function endFight(win) {
     tensWrap.style.opacity = '0'; progWrap.style.opacity = '0';
+    jumpFish.visible = false;
     floatMesh.visible = false;
     if (win) {
       caught++;
@@ -977,6 +1004,17 @@
       floatPos.x += Math.sin(S.t * 3.1) * dt * 0.9;
       floatPos.z += dt * 0.35;
       floatPos.y = -0.05;
+      var jp = Math.sin(S.t * 3.2);
+      if (jp > 0.5) {
+        jumpFish.visible = true;
+        jumpFish.position.set(floatPos.x, 0.04 + (jp - 0.5) * 0.95, floatPos.z);
+        jumpFish.rotation.set(0, S.t * 2.2, -jp * 0.85);
+      } else if (jumpFish.visible) {
+        jumpFish.visible = false;
+        splash(floatPos.x, 0.05, floatPos.z, 16, 0.75);
+        ripple(floatPos.x, floatPos.z, 0.75);
+        sfxSplash(0.55);
+      }
       if (S.tension >= 1.0 + GEAR.line().strength) endFight(false);
       else if (S.progress >= 1) endFight(true);
     }
