@@ -11,8 +11,8 @@ android {
         applicationId = "com.mina.sayad"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
     }
 
     // One stable key for every build, so a new APK installs over the old one

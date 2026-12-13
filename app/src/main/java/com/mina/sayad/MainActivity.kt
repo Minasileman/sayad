@@ -28,14 +28,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Diagnostic build: nothing in the startup path touches WebView.
+ * Full-screen shell for the bundled fishing game (assets/index.html).
  *
- * Launch draws a plain text screen: the installed version and code, when it was
- * installed and last updated, the Android release and SDK, the device model, and
- * the WebView provider the system reports (queried from the package manager, not
- * by creating a WebView). A single button creates the WebView and loads the game
- * inside try/catch, so a failure there is printed on the same screen instead of
- * killing the app. Crashes are still written to disk and shown on next launch.
+ * Launch goes straight into the game. The diagnostic screen is now only the
+ * fallback path: it appears when the WebView cannot be created, when the page
+ * fails to load, when the renderer process dies, or when startup throws. It
+ * prints the app version, the Android build, the WebView provider and the full
+ * stack trace on screen instead of letting the app die silently.
  */
 class MainActivity : Activity() {
 
@@ -50,19 +49,140 @@ class MainActivity : Activity() {
         mark("onCreate:begin")
         try {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            showDiagnostics()
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            hideSystemBars()
+            consumePreviousCrash()
+            if (!openWebView()) showDiagnostics()
         } catch (t: Throwable) {
-            showPlainFallback(t)
+            extra.append("onCreate threw:\n").append(describe(t)).append("\n")
+            mark("onCreate:FAILED")
+            showDiagnostics()
         }
-        mark("onCreate:diagnostics-shown")
+        mark("onCreate:end")
     }
 
-    // ---------------------------------------------------------------- screen
+    // ---------------------------------------------------------------- webview
+
+    /** Creates the WebView and loads the game. Returns false instead of throwing. */
+    private fun openWebView(): Boolean {
+        mark("webview:begin")
+        val frame = root ?: FrameLayout(this).also {
+            it.setBackgroundColor(BACKGROUND)
+            root = it
+            setContentView(it)
+        }
+
+        val view: WebView
+        try {
+            view = WebView(this)
+        } catch (t: Throwable) {
+            mark("webview:construct-FAILED")
+            extra.append("WebView construction threw:\n").append(describe(t)).append("\n")
+            return false
+        }
+        mark("webview:constructed")
+
+        try {
+            val s = view.settings
+            s.javaScriptEnabled = true
+            s.domStorageEnabled = true
+            s.mediaPlaybackRequiresUserGesture = false
+            s.setSupportZoom(false)
+            s.builtInZoomControls = false
+            s.displayZoomControls = false
+            s.useWideViewPort = true
+            s.loadWithOverviewMode = false
+            s.textZoom = 100
+        } catch (t: Throwable) {
+            extra.append("settings: ").append(describe(t)).append("\n")
+        }
+
+        view.setBackgroundColor(BACKGROUND)
+        view.overScrollMode = View.OVER_SCROLL_NEVER
+        view.isLongClickable = false
+        view.isVerticalScrollBarEnabled = false
+        view.isHorizontalScrollBarEnabled = false
+        view.webViewClient = Client()
+        webView = view
+
+        frame.removeAllViews()
+        frame.addView(view, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        mark("webview:attached")
+
+        try {
+            view.loadUrl("file:///android_asset/index.html")
+            mark("webview:loadUrl-called")
+        } catch (t: Throwable) {
+            mark("webview:loadUrl-FAILED")
+            extra.append("loadUrl threw:\n").append(describe(t)).append("\n")
+            detach(view)
+            return false
+        }
+        return true
+    }
+
+    private fun attemptWebView(button: Button) {
+        button.isEnabled = false
+        if (!openWebView()) showDiagnostics()
+    }
+
+    private inner class Client : WebViewClient() {
+
+        override fun onPageFinished(view: WebView, url: String) {
+            mark("page:finished")
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            val crashed = try {
+                detail.didCrash()
+            } catch (t: Throwable) {
+                false
+            }
+            mark("renderer:gone didCrash=" + crashed)
+            detach(view)
+            extra.append("renderer died, didCrash=").append(crashed).append("\n")
+            showDiagnostics()
+            return true
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            val code = try {
+                error.errorCode.toString()
+            } catch (t: Throwable) {
+                "?"
+            }
+            val text = try {
+                error.description?.toString() ?: ""
+            } catch (t: Throwable) {
+                ""
+            }
+            mark("page:error " + code)
+            extra.append("page load error: ").append(code).append(" ").append(text).append("\n")
+            showDiagnostics()
+        }
+    }
+
+    private fun detach(view: WebView) {
+        try {
+            (view.parent as? ViewGroup)?.removeView(view)
+        } catch (t: Throwable) {
+        }
+        try {
+            view.destroy()
+        } catch (t: Throwable) {
+        }
+        if (webView === view) webView = null
+    }
+
+    // ---------------------------------------------------------- fallback screen
 
     private fun showDiagnostics() {
         val body = StringBuilder()
-        body.append("SAYAD - DIAGNOSTIC BUILD\n")
-        body.append("build tag : ").append(BUILD_TAG).append("\n\n")
+        body.append("التطبيق مش قادر يشغّل اللعبة. صوّر الشاشة دي وابعتها.\n\n")
+        body.append("SAYAD build ").append(BUILD_TAG).append("\n\n")
         appendAppInfo(body)
         body.append("\n")
         appendOsInfo(body)
@@ -76,39 +196,41 @@ class MainActivity : Activity() {
             body.append("\n")
         }
 
-        val frame = root ?: FrameLayout(this).also {
-            it.setBackgroundColor(BACKGROUND)
-            root = it
-            setContentView(it)
+        try {
+            val frame = root ?: FrameLayout(this).also {
+                it.setBackgroundColor(BACKGROUND)
+                root = it
+                setContentView(it)
+            }
+            frame.removeAllViews()
+
+            val column = LinearLayout(this)
+            column.orientation = LinearLayout.VERTICAL
+            column.setPadding(40, 72, 40, 72)
+            column.setBackgroundColor(BACKGROUND)
+
+            val text = TextView(this)
+            text.text = body.toString()
+            text.setTextColor(Color.WHITE)
+            text.textSize = 13f
+            text.typeface = Typeface.MONOSPACE
+            text.setTextIsSelectable(true)
+            column.addView(text)
+
+            val retry = Button(this)
+            retry.text = "إعادة المحاولة"
+            retry.setOnClickListener { attemptWebView(retry) }
+            column.addView(retry)
+
+            val scroll = ScrollView(this)
+            scroll.setBackgroundColor(BACKGROUND)
+            scroll.addView(column)
+            frame.addView(scroll, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            mark("diagnostics:rendered")
+        } catch (t: Throwable) {
+            showPlainFallback(t)
         }
-        frame.removeAllViews()
-
-        val column = LinearLayout(this)
-        column.orientation = LinearLayout.VERTICAL
-        column.setPadding(40, 72, 40, 72)
-        column.setBackgroundColor(BACKGROUND)
-
-        val text = TextView(this)
-        text.text = body.toString()
-        text.setTextColor(Color.WHITE)
-        text.textSize = 13f
-        text.typeface = Typeface.MONOSPACE
-        text.setTextIsSelectable(true)
-        text.textDirection = View.TEXT_DIRECTION_LTR
-        text.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        column.addView(text)
-
-        val start = Button(this)
-        start.text = "1. Create WebView and load the game"
-        start.setOnClickListener { attemptWebView(start) }
-        column.addView(start)
-
-        val scroll = ScrollView(this)
-        scroll.setBackgroundColor(BACKGROUND)
-        scroll.addView(column)
-        frame.addView(scroll, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        mark("diagnostics:rendered")
     }
 
     private fun appendAppInfo(sb: StringBuilder) {
@@ -212,95 +334,18 @@ class MainActivity : Activity() {
         }
     }
 
-    // ------------------------------------------------------------- webview
-
-    private fun attemptWebView(button: Button) {
-        button.isEnabled = false
-        mark("webview:begin")
+    /** Reads a crash left by the previous run once, without blocking the launch. */
+    private fun consumePreviousCrash() {
         try {
-            val view = WebView(this)
-            mark("webview:constructed")
-            try {
-                val s = view.settings
-                s.javaScriptEnabled = true
-                s.domStorageEnabled = true
-                s.mediaPlaybackRequiresUserGesture = false
-                s.setSupportZoom(false)
-                s.builtInZoomControls = false
-                s.displayZoomControls = false
-                s.useWideViewPort = true
-                s.loadWithOverviewMode = false
-                s.textZoom = 100
-            } catch (t: Throwable) {
-                extra.append("settings: ").append(describe(t)).append("\n")
+            val file = File(filesDir, "last_crash.txt")
+            if (!file.exists()) return
+            val text = file.readText()
+            file.delete()
+            if (text.isNotBlank()) {
+                extra.append("previous run crashed:\n").append(text).append("\n")
             }
-            view.setBackgroundColor(BACKGROUND)
-            view.overScrollMode = View.OVER_SCROLL_NEVER
-            view.webViewClient = Client()
-            webView = view
-
-            val frame = root ?: return
-            frame.removeAllViews()
-            frame.addView(view, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            mark("webview:attached")
-
-            view.loadUrl("file:///android_asset/index.html")
-            mark("webview:loadUrl-called")
-        } catch (t: Throwable) {
-            mark("webview:FAILED")
-            extra.append("WebView step threw:\n").append(describe(t)).append("\n")
-            showDiagnostics()
-        }
-    }
-
-    private inner class Client : WebViewClient() {
-
-        override fun onPageFinished(view: WebView, url: String) {
-            mark("page:finished")
-        }
-
-        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            val crashed = try {
-                detail.didCrash()
-            } catch (t: Throwable) {
-                false
-            }
-            mark("renderer:gone didCrash=" + crashed)
-            detach(view)
-            extra.append("renderer died, didCrash=").append(crashed).append("\n")
-            showDiagnostics()
-            return true
-        }
-
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (!request.isForMainFrame) return
-            val code = try {
-                error.errorCode.toString()
-            } catch (t: Throwable) {
-                "?"
-            }
-            val text = try {
-                error.description?.toString() ?: ""
-            } catch (t: Throwable) {
-                ""
-            }
-            mark("page:error " + code)
-            extra.append("page load error: ").append(code).append(" ").append(text).append("\n")
-            showDiagnostics()
-        }
-    }
-
-    private fun detach(view: WebView) {
-        try {
-            (view.parent as? ViewGroup)?.removeView(view)
         } catch (t: Throwable) {
         }
-        try {
-            view.destroy()
-        } catch (t: Throwable) {
-        }
-        if (webView === view) webView = null
     }
 
     // --------------------------------------------------------------- helpers
@@ -370,6 +415,41 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        try {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+        } catch (t: Throwable) {
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        try {
+            webView?.onResume()
+        } catch (t: Throwable) {
+        }
+        hideSystemBars()
+    }
+
+    override fun onPause() {
+        try {
+            webView?.onPause()
+        } catch (t: Throwable) {
+        }
+        super.onPause()
+    }
+
     override fun onDestroy() {
         val view = webView
         webView = null
@@ -378,7 +458,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val BUILD_TAG = "1.0.3"
+        const val BUILD_TAG = "1.0.4"
         val BACKGROUND: Int = Color.parseColor("#0B1A22")
         val CANDIDATE_WEBVIEWS = arrayOf(
             "com.google.android.webview",
