@@ -458,7 +458,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val BUILD_TAG = "1.0.7"
+        const val BUILD_TAG = "1.0.8"
         val BACKGROUND: Int = Color.parseColor("#0B1A22")
         val CANDIDATE_WEBVIEWS = arrayOf(
             "com.google.android.webview",
