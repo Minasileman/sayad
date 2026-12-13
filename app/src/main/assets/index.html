@@ -619,8 +619,70 @@
   }
 
 
-  // opaque body textures
+  // ---------- real 3D fish built from each species image ----------
   var FISH_BODY = [];
+  var FISH_GEO = [];
+
+  function buildFishGeoFromImage(im) {
+    var w = im.width, h = im.height;
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var cc = c.getContext('2d'); cc.drawImage(im, 0, 0);
+    var data = cc.getImageData(0, 0, w, h).data;
+    var tops = [], bots = [];
+    for (var x = 0; x < w; x++) {
+      var t = -1, b = -1;
+      for (var y = 0; y < h; y++) {
+        if (data[(y * w + x) * 4 + 3] > 40) { if (t < 0) t = y; b = y; }
+      }
+      tops.push(t); bots.push(b);
+    }
+    for (var i1 = 0; i1 < w; i1++) { if (tops[i1] < 0) { tops[i1] = h * 0.42; bots[i1] = h * 0.58; } }
+    function sm(arr) {
+      var out = arr.slice(0);
+      for (var pass = 0; pass < 4; pass++) {
+        for (var k = 1; k < out.length - 1; k++) out[k] = (out[k - 1] + out[k] * 2 + out[k + 1]) / 4;
+      }
+      return out;
+    }
+    tops = sm(tops); bots = sm(bots);
+
+    var RINGS = 44, SEG = 14;
+    var pos = [], uv = [], idx = [];
+    for (var ri = 0; ri <= RINGS; ri++) {
+      var u = ri / RINGS;
+      var px = Math.min(w - 1, Math.max(0, Math.round(u * (w - 1))));
+      var hh = Math.max(2, (bots[px] - tops[px]) / 2);
+      var halfH = hh / w;
+      var halfD = halfH * 0.52;
+      for (var sj = 0; sj <= SEG; sj++) {
+        var a = sj / SEG * Math.PI * 2;
+        var sy = Math.sin(a), cz = Math.cos(a);
+        pos.push(u - 0.5, halfH * sy, halfD * cz);
+        uv.push(u, 0.5 + 0.42 * sy);
+      }
+    }
+    for (var r2 = 0; r2 < RINGS; r2++) {
+      for (var s2 = 0; s2 < SEG; s2++) {
+        var a1 = r2 * (SEG + 1) + s2, b1 = a1 + 1, c1 = a1 + SEG + 1, d1 = c1 + 1;
+        idx.push(a1, c1, b1, b1, c1, d1);
+      }
+    }
+    // nose + tail caps
+    var nHead = pos.length / 3;
+    pos.push(-0.52, 0, 0); uv.push(0.02, 0.5);
+    for (var ch = 0; ch < SEG; ch++) idx.push(nHead, ch + 1, ch);
+    var nTail = pos.length / 3;
+    pos.push(0.52, 0, 0); uv.push(0.98, 0.5);
+    var tailBase = RINGS * (SEG + 1);
+    for (var ct = 0; ct < SEG; ct++) idx.push(nTail, tailBase + ct, tailBase + ct + 1);
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
   (function () {
     for (var _bi = 0; _bi < FISH_DATA.length; _bi++) {
       (function (k) {
@@ -630,97 +692,63 @@
             var w = im.width, h = im.height;
             var c1 = document.createElement('canvas'); c1.width = w; c1.height = h;
             var x1 = c1.getContext('2d'); x1.drawImage(im, 0, 0);
-            var px = x1.getImageData(Math.floor(w * 0.42), Math.floor(h * 0.5), 1, 1).data;
+            var d1 = x1.getImageData(0, 0, w, h).data;
+            var sr = 0, sg = 0, sb = 0, sn = 0;
+            for (var pi = 0; pi < w * h; pi += 5) {
+              if (d1[pi * 4 + 3] > 220) { sr += d1[pi * 4]; sg += d1[pi * 4 + 1]; sb += d1[pi * 4 + 2]; sn++; }
+            }
+            if (sn < 10) { sr = 110; sg = 105; sb = 92; sn = 1; }
             var c = document.createElement('canvas'); c.width = w; c.height = h;
             var x2 = c.getContext('2d');
-            x2.fillStyle = 'rgb(' + px[0] + ',' + px[1] + ',' + px[2] + ')';
+            x2.fillStyle = 'rgb(' + Math.round(sr / sn) + ',' + Math.round(sg / sn) + ',' + Math.round(sb / sn) + ')';
             x2.fillRect(0, 0, w, h);
             x2.drawImage(im, 0, 0);
             var t = new THREE.CanvasTexture(c);
             t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
             FISH_BODY[k] = t;
-            if (liveFish && liveFish.userData.idx === k) {
-              liveFish.userData.body.material.map = t;
-              liveFish.userData.body.material.needsUpdate = true;
-            }
-          } catch (e) {}
+            FISH_GEO[k] = buildFishGeoFromImage(im);
+            if (liveFish && liveFish.userData.idx === k) setLiveFish(k);
+          } catch (e) { window.__geoErr = String((e && e.message) || e); }
         };
         im.src = FISH_DATA[k].img;
       })(_bi);
     }
   })();
 
-  // ---------- real 3D swimming fish ----------
-  function makeFishGeo() {
-    var RINGS = 18, SEG = 14, pos = [], uv = [], idx = [];
-    for (var i = 0; i <= RINGS; i++) {
-      var t = i / RINGS;
-      var prof = Math.sin(Math.PI * (0.07 + 0.86 * t));
-      var x = (t - 0.5);
-      var ry = 0.5 * prof, rz = 0.095 * prof;
-      for (var j = 0; j <= SEG; j++) {
-        var a = j / SEG * Math.PI * 2, sy = Math.sin(a), cz = Math.cos(a);
-        pos.push(x, ry * sy, rz * cz);
-        uv.push(t, 0.5 + 0.33 * sy);
-      }
-    }
-    for (var i2 = 0; i2 < RINGS; i2++) {
-      for (var j2 = 0; j2 < SEG; j2++) {
-        var a1 = i2 * (SEG + 1) + j2, b1 = a1 + 1, c1 = a1 + SEG + 1, d1 = c1 + 1;
-        idx.push(a1, c1, b1, b1, c1, d1);
-      }
-    }
-    var noseStart = pos.length / 3;
-    pos.push(-0.53, 0, 0);
-    uv.push(0.02, 0.5);
-    for (var jn = 0; jn < SEG; jn++) { idx.push(noseStart, jn + 1, jn); }
-    var g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
-  }
-
   function buildLiveFish() {
-    var geo = new THREE.PlaneGeometry(1, 1, 26, 8);
-    var mat = new THREE.MeshBasicMaterial({ map: FISH_TEX[0], transparent: true, alphaTest: 0.03, side: THREE.DoubleSide, depthWrite: true });
-    var mesh = new THREE.Mesh(geo, mat);
+    var mat = new THREE.MeshBasicMaterial({ map: FISH_BODY[0] || FISH_TEX[0], side: THREE.DoubleSide });
+    var mesh = new THREE.Mesh(FISH_GEO[0] || new THREE.BoxGeometry(1, 0.3, 0.12), mat);
     var g = new THREE.Group();
     g.add(mesh);
-    g.userData = { mesh: mesh, base: geo.attributes.position.array.slice(0) };
+    g.userData = { mesh: mesh, idx: -1, base: null };
     g.visible = false;
     scene.add(g);
     return g;
   }
 
-  function swimFish(time, amp) {
-    if (!liveFish || !liveFish.visible) return;
-    var mesh = liveFish.userData.mesh, geo = mesh.geometry;
-    var p = geo.attributes.position, base = liveFish.userData.base;
-    for (var i = 0; i < p.count; i++) {
-      var bx = base[i * 3], by = base[i * 3 + 1];
-      var k = bx + 0.5;
-      var off = Math.sin(time * 9.0 - k * 5.6) * amp * (0.02 + k * k * 0.52);
-      p.array[i * 3] = bx - Math.abs(off) * 0.10 * k;
-      p.array[i * 3 + 1] = by;
-      p.array[i * 3 + 2] = off;
-    }
-    p.needsUpdate = true;
-    geo.computeVertexNormals();
-  }
-
   function setLiveFish(idx) {
     if (!liveFish) return;
-    var ar = (FISH_DATA[idx] && FISH_DATA[idx].ar) || 2.5;
-    var m = liveFish.userData.mesh.material;
-    m.map = FISH_TEX[idx];
-    m.needsUpdate = true;
-    var L = 2.75;
-    liveFish.userData.ar = ar;
+    if (FISH_GEO[idx]) liveFish.userData.mesh.geometry = FISH_GEO[idx];
+    if (FISH_BODY[idx]) liveFish.userData.mesh.material.map = FISH_BODY[idx];
+    liveFish.userData.mesh.material.needsUpdate = true;
     liveFish.userData.idx = idx;
-    liveFish.scale.set(L, L / ar, L);
+    liveFish.userData.base = liveFish.userData.mesh.geometry.attributes.position.array.slice(0);
     liveFish.visible = true;
+  }
+
+  function swimFish(time, amp) {
+    if (!liveFish || !liveFish.visible) return;
+    var geo = liveFish.userData.mesh.geometry;
+    var p = geo.attributes.position, base = liveFish.userData.base;
+    if (!base || base.length !== p.array.length) return;
+    for (var i = 0; i < p.count; i++) {
+      var bx = base[i * 3], bz = base[i * 3 + 2];
+      var k = bx + 0.5;
+      var off = Math.sin(time * 7.4 - k * 5.0) * amp * (0.03 + k * k * 0.85);
+      p.array[i * 3 + 2] = bz + off;
+      p.array[i * 3] = bx - Math.abs(off) * 0.10 * k;
+    }
+    p.needsUpdate = true;
   }
 
   // ---------- shoal: fish silhouettes just under the surface ----------
@@ -901,16 +929,16 @@
   // ---------- gear ----------
   var GEAR_DEFS = {
     rod: [
-      { id: 'r1',  n: 'عود تلسكوبي',    st: '٣.٦م · خيط ٨كجم · رمية ٣٥م',  len: 3.6, kg: 8,  dragKg: 5,  range: 35, col: 0x141a1d, cost: 0,    rar: 'شائع' },
-      { id: 'r2',  n: 'عود كربون',      st: '٢.٧م · خيط ١٢كجم · رمية ٥٥م', len: 2.7, kg: 12, dragKg: 8,  range: 55, col: 0x16202e, cost: 150,  rar: 'غير شائع' },
-      { id: 'r3',  n: 'عود فايبر جلاس', st: '٣.٠م · خيط ١٥كجم · رمية ٤٠م', len: 3.0, kg: 15, dragKg: 10, range: 40, col: 0x1b2a1c, cost: 220,  rar: 'غير شائع' },
-      { id: 'r4',  n: 'عود صيد الشاطئ', st: '٤.٢م · خيط ١٨كجم · رمية ٩٠م', len: 4.2, kg: 18, dragKg: 12, range: 90, col: 0x20242a, cost: 500,  rar: 'نادر' },
-      { id: 'r5',  n: 'عود سبيننج',     st: '٢.٤م · خيط ١٠كجم · رمية ٥٠م', len: 2.4, kg: 10, dragKg: 7,  range: 50, col: 0x2a1418, cost: 450,  rar: 'نادر' },
-      { id: 'r6',  n: 'عود بايت كاستنج', st: '٢.١م · خيط ٢٠كجم · رمية ٦٥م', len: 2.1, kg: 20, dragKg: 14, range: 65, col: 0x241d0e, cost: 900,  rar: 'ملحمي' },
-      { id: 'r7',  n: 'عود فيدر',       st: '٣.٣م · خيط ١٤كجم · رمية ٦٠م', len: 3.3, kg: 14, dragKg: 9,  range: 60, col: 0x1a2a1e, cost: 600,  rar: 'نادر' },
-      { id: 'r8',  n: 'عود ماتش',       st: '٣.٩م · خيط ٧كجم · رمية ٤٥م',  len: 3.9, kg: 7,  dragKg: 4,  range: 45, col: 0x221a2e, cost: 250,  rar: 'غير شائع' },
-      { id: 'r9',  n: 'عود كارب',       st: '٣.٦م · خيط ٢٢كجم · رمية ٨٠م', len: 3.6, kg: 22, dragKg: 16, range: 80, col: 0x2a2408, cost: 1200, rar: 'ملحمي' },
-      { id: 'r10', n: 'عود باور',       st: '٢.٧م · خيط ٣٠كجم · رمية ٧٠م', len: 2.7, kg: 30, dragKg: 22, range: 70, col: 0x0e1a2e, cost: 2000, rar: 'أسطوري' }
+      { id: 'r1',  n: 'عود تلسكوبي',    st: '٣.٦م · خيط ٨كجم · رمية ٣٥م',  len: 3.6, kg: 8,  dragKg: 5,  range: 35, col: 0x141a1d, hc: 0xb08a5e, cost: 0,    rar: 'شائع' },
+      { id: 'r2',  n: 'عود كربون',      st: '٢.٧م · خيط ١٢كجم · رمية ٥٥م', len: 2.7, kg: 12, dragKg: 8,  range: 55, col: 0x16202e, hc: 0xb08a5e, cost: 150,  rar: 'غير شائع' },
+      { id: 'r3',  n: 'عود فايبر جلاس', st: '٣.٠م · خيط ١٥كجم · رمية ٤٠م', len: 3.0, kg: 15, dragKg: 10, range: 40, col: 0x1b2a1c, hc: 0xb08a5e, cost: 220,  rar: 'غير شائع' },
+      { id: 'r4',  n: 'عود صيد الشاطئ', st: '٤.٢م · خيط ١٨كجم · رمية ٩٠م', len: 4.2, kg: 18, dragKg: 12, range: 90, col: 0x20242a, hc: 0x2a2e33, cost: 500,  rar: 'نادر' },
+      { id: 'r5',  n: 'عود سبيننج',     st: '٢.٤م · خيط ١٠كجم · رمية ٥٠م', len: 2.4, kg: 10, dragKg: 7,  range: 50, col: 0x2a1418, hc: 0xb08a5e, cost: 450,  rar: 'نادر' },
+      { id: 'r6',  n: 'عود بايت كاستنج', st: '٢.١م · خيط ٢٠كجم · رمية ٦٥م', len: 2.1, kg: 20, dragKg: 14, range: 65, col: 0x241d0e, hc: 0x2a2e33, cost: 900,  rar: 'ملحمي' },
+      { id: 'r7',  n: 'عود فيدر',       st: '٣.٣م · خيط ١٤كجم · رمية ٦٠م', len: 3.3, kg: 14, dragKg: 9,  range: 60, col: 0x1a2a1e, hc: 0x2a2e33, cost: 600,  rar: 'نادر' },
+      { id: 'r8',  n: 'عود ماتش',       st: '٣.٩م · خيط ٧كجم · رمية ٤٥م',  len: 3.9, kg: 7,  dragKg: 4,  range: 45, col: 0x221a2e, hc: 0xb08a5e, cost: 250,  rar: 'غير شائع' },
+      { id: 'r9',  n: 'عود كارب',       st: '٣.٦م · خيط ٢٢كجم · رمية ٨٠م', len: 3.6, kg: 22, dragKg: 16, range: 80, col: 0x2a2408, hc: 0xb08a5e, cost: 1200, rar: 'ملحمي' },
+      { id: 'r10', n: 'عود باور',       st: '٢.٧م · خيط ٣٠كجم · رمية ٧٠م', len: 2.7, kg: 30, dragKg: 22, range: 70, col: 0x0e1a2e, hc: 0x2a2e33, cost: 2000, rar: 'أسطوري' }
     ],
     line: [
       { id: 'l1', n: 'خيط 4 رطل', st: 'يتحمل توتر عادي', strength: 0.00, cost: 0 },
@@ -950,6 +978,8 @@
     if (!d || !rod) return;
     rod.scale.y = d.len / 3.6;
     matBlank.color.setHex(d.col || 0x141a1d);
+    matCork.color.setHex(d.hc || 0xb08a5e);
+    matCorkD.color.setHex(d.hc ? Math.max(0, d.hc - 0x101010) : 0x8a6a44);
   }
   var shopEl = document.getElementById('shop');
   var shopBody = document.getElementById('shopBody');
@@ -1044,7 +1074,11 @@
 
   function doBite() {
     S.state = 'bite';
-    S.biteT = 1.15;
+    S.biteT = 1.30;
+    S.pendingIdx = pickSpecies();
+    if (!liveFish) liveFish = buildLiveFish();
+    setLiveFish(S.pendingIdx);
+    liveFish.scale.set(0.95, 0.95, 0.95);
     ring.visible = true;
     setHint('اسحب دلوقتي!');
     splash(floatPos.x, 0.04, floatPos.z, 22, 0.75);
@@ -1068,15 +1102,16 @@
   }
 
   function hookFish() {
-    var fi = pickSpecies();
+    var fi = (S.pendingIdx === null || S.pendingIdx === undefined) ? pickSpecies() : S.pendingIdx;
+    S.pendingIdx = null;
     var sp = SPECIES[fi];
     var w = sp.w[0] + Math.pow(Math.random(), 1.7) * (sp.w[1] - sp.w[0]);
     currentFish = { n: sp.n, sci: sp.sci, rar: sp.rar, w: w, idx: fi, spec: sp };
     if (!liveFish) liveFish = buildLiveFish();
     setLiveFish(fi);
     var t01 = (w - sp.w[0]) / Math.max(0.001, (sp.w[1] - sp.w[0]));
-    S.len = 1.05 + 1.55 * Math.pow(t01, 0.65);
-    liveFish.scale.set(S.len, S.len / (FISH_DATA[fi].ar || 2.5), S.len);
+    S.len = 0.95 + 1.35 * Math.pow(t01, 0.65);
+    liveFish.scale.set(S.len, S.len, S.len);
     S.state = 'fight'; S.tension = 0.35; S.progress = 0; S.stam = 1;
     ring.visible = false;
     tensWrap.style.opacity = '1'; progWrap.style.opacity = '1';
@@ -1178,7 +1213,12 @@
     tipObj.getWorldPosition(rodTip);
 
     // camera bob
-    camera.position.y = 1.62 + Math.sin(S.t * 1.4) * 0.035;
+    var wantCam = (S.state === 'fight' || S.state === 'bite' || S.state === 'result') ? 1 : 0;
+    S.camK = (S.camK || 0) + (wantCam - (S.camK || 0)) * Math.min(1, dt * 2.2);
+    var camY = 1.62 - 0.78 * S.camK;
+    camera.position.y = camY + Math.sin(S.t * 1.4) * 0.030;
+    camera.position.z = -0.10 * S.camK;
+    camera.rotation.x = -0.045 - 0.055 * S.camK;
     camera.rotation.z = Math.sin(S.t * 0.9) * 0.006;
     boat.position.y = Math.sin(S.t * 1.4) * 0.05;
     boat.rotation.z = Math.sin(S.t * 1.1) * 0.012;
@@ -1211,11 +1251,22 @@
 
     if (S.state === 'bite') {
       S.biteT -= dt;
-      floatPos.y = -0.10 + Math.sin(S.t * 18) * 0.05;
+      var prog = Math.min(1, Math.max(0, 1 - S.biteT / 1.30));
+      var ease = prog * prog * (3 - 2 * prog);
+      floatPos.y = -0.10 - ease * 0.10 + Math.sin(S.t * 14) * 0.02;
       ring.position.set(floatPos.x, 0.03, floatPos.z);
       ring.scale.setScalar(1 + Math.sin(S.t * 12) * 0.25);
-      ring.material.opacity = 0.55;
-      if (S.biteT <= 0) { ring.visible = false; setHint(''); beginWait(); }
+      ring.material.opacity = 0.45 * (1 - ease * 0.5);
+      if (liveFish) {
+        var d0 = 1.25 - ease * 0.95;
+        var fx3 = floatPos.x + d0;
+        var fz3 = floatPos.z + 0.20;
+        var fy3 = -0.05 + Math.sin(S.t * 6) * 0.02 - ease * 0.06;
+        liveFish.position.set(fx3, fy3, fz3);
+        liveFish.rotation.set(0, Math.atan2(floatPos.z - fz3, -(floatPos.x - fx3)), 0);
+        swimFish(S.t * 0.75, 0.10 + 0.10 * ease);
+      }
+      if (S.biteT <= 0) { ring.visible = false; setHint(''); if (liveFish) liveFish.visible = false; beginWait(); }
     }
 
     if (S.state === 'fight') {
@@ -1243,19 +1294,22 @@
       floatPos.y = -0.05;
 
       var tired = 1 - stam;
-      var freq = (5.0 + sp.speed * 0.55) * (0.35 + 0.75 * stam);
-      var jumpRate = (1.4 + sp.speed * 0.12) * (0.15 + 0.85 * stam);
+      var freq = (4.6 + sp.speed * 0.55) * (0.40 + 0.70 * stam);
+      var jumpRate = (1.1 + sp.speed * 0.09) * (0.15 + 0.85 * stam);
       var jp = Math.sin(S.t * jumpRate);
 
       if (liveFish) {
-        var lx = floatPos.x + Math.sin(S.t * (1.4 + sp.speed * 0.06)) * (0.20 + 0.35 * stam);
-        var lz = Math.max(floatPos.z, -7.5) + Math.cos(S.t * 1.1) * 0.26;
-        var ly = 0.26 + Math.max(0, jp - 0.50) * 1.15 + tired * 0.05;
+        var fz0 = Math.max(floatPos.z, -7.2);
+        var lx = floatPos.x + Math.sin(S.t * (1.1 + sp.speed * 0.05)) * (0.16 + 0.26 * stam);
+        var lz = fz0 + Math.cos(S.t * 0.8) * 0.22;
+        var ly = 0.10 + Math.max(0, jp - 0.55) * 0.95;
         liveFish.position.set(lx, ly, lz);
-        liveFish.lookAt(camera.position.x, ly, camera.position.z);
-        liveFish.rotateY(0.30 * Math.sin(S.t * 1.3));
-        liveFish.rotateZ(Math.sin(S.t * (2.2 + sp.speed * 0.15)) * (0.30 * stam) + 0.14);
-        swimFish(S.t * (freq / 9.0), (0.14 + 0.34 * stam) * (0.7 + 0.5 * Math.min(1, sp.pull / 90)));
+        liveFish.rotation.set(
+          Math.sin(S.t * 1.6) * 0.12,
+          0.22 * Math.sin(S.t * 0.9) - 0.10,
+          Math.sin(S.t * (1.9 + sp.speed * 0.10)) * (0.26 * stam) + 0.10
+        );
+        swimFish(S.t * (freq / 7.4), (0.10 + 0.30 * stam) * (0.7 + 0.5 * Math.min(1, sp.pull / 90)));
       }
 
       if (jp > 0.66 && !S._splashed) {
@@ -1283,13 +1337,12 @@
     if (S.state === 'result') {
       S.resultT -= dt;
       if (liveFish && liveFish.visible) {
-        var arR = liveFish.userData.ar || 2.5, Lr = (S.len || 1.4) * 1.15;
-        liveFish.scale.set(Lr, Lr / arR, Lr);
-        var rx2 = -0.60 + Math.sin(S.t * 0.8) * 0.08, ry2 = 2.30 + Math.sin(S.t * 2.0) * 0.07;
-        liveFish.position.set(rx2, ry2, -5.6);
-        liveFish.lookAt(camera.position.x, ry2, camera.position.z);
-        liveFish.rotateZ(Math.sin(S.t * 2.4) * 0.22 + 0.12);
-        swimFish(S.t * 0.9, 0.30);
+        var Lr = (S.len || 1.3) * 1.20;
+        liveFish.scale.set(Lr, Lr, Lr);
+        var rx2 = -0.55 + Math.sin(S.t * 0.8) * 0.06, ry2 = 2.15 + Math.sin(S.t * 1.6) * 0.05;
+        liveFish.position.set(rx2, ry2, -5.2);
+        liveFish.rotation.set(Math.sin(S.t * 1.2) * 0.10, 0.35 + Math.sin(S.t * 0.7) * 0.45, Math.sin(S.t * 2.0) * 0.18);
+        swimFish(S.t * 0.9, 0.26);
       }
       if (S.resultT <= 0) toIdle();
     }
@@ -1353,7 +1406,7 @@
   requestAnimationFrame(frame);
 
   // test hook
-  window.__fish = { S: S, doBite: doBite, hookFish: hookFish, endFight: endFight, gear: GEAR, gs: GEAR_S, shop: openShop, look: applyRodLook, rod: rod };
+  window.__fish = { S: S, doBite: doBite, hookFish: hookFish, endFight: endFight, gear: GEAR, gs: GEAR_S, shop: openShop, look: applyRodLook, rod: rod, lf: liveFish, get lf2(){ return liveFish; } };
 })();
 
 </script>
