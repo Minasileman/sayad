@@ -565,7 +565,7 @@
   cleat2.position.set(0, 0.075, -1.52);
   boatFg.add(cleat2);
 
-  var rope = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.024, 8, 20), new THREE.MeshPhongMaterial({ color: 0x8a7f63, shininess: 8 }));
+  var rope = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.024, 8, 20), new THREE.MeshPhongMaterial({ color: 0x4a4335, shininess: 4 }));
   rope.rotation.x = -Math.PI / 2;
   rope.position.set(-0.30, 0.035, -1.20);
   boatFg.add(rope);
@@ -689,11 +689,12 @@
       var halfH = hh / w;
       var kk = Math.max(0, (u - 0.52) / 0.48);
       var halfD = halfH * 0.52 * (1 - 0.80 * kk * kk);
+      var vTop = tops[px] / h, vBot = bots[px] / h;
       for (var sj = 0; sj <= SEG; sj++) {
         var a = sj / SEG * Math.PI * 2;
         var sy = Math.sin(a), cz = Math.cos(a);
         pos.push(u - 0.5, halfH * sy, halfD * cz);
-        uv.push(u, 0.5 + 0.42 * sy);
+        uv.push(u, vTop + (0.5 - 0.5 * sy) * (vBot - vTop));
       }
     }
     for (var r2 = 0; r2 < RINGS; r2++) {
@@ -1318,12 +1319,13 @@
     // camera bob
     var wantCam = (S.state === 'fight' || S.state === 'bite' || S.state === 'result') ? 1 : 0;
     S.camK = (S.camK || 0) + (wantCam - (S.camK || 0)) * Math.min(1, dt * 2.2);
-    var camY = 1.62 - 1.14 * S.camK;
+    var camY = 1.62 - 0.58 * S.camK;
     camera.position.y = camY + Math.sin(S.t * 1.4) * 0.030;
     camera.position.z = -0.10 * S.camK;
     camera.rotation.x = -0.045 - 0.055 * S.camK;
     camera.rotation.z = Math.sin(S.t * 0.9) * 0.006;
     boat.position.y = Math.sin(S.t * 1.4) * 0.05;
+    boatFg.position.y = -0.80 + 0.58 * (S.camK || 0);
     boat.rotation.z = Math.sin(S.t * 1.1) * 0.012;
 
     if (S.state === 'charge') {
