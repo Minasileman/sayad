@@ -939,166 +939,604 @@
   }
 
 
-  // ---------- real 3D fish built from each species image ----------
-  var FISH_BODY = [];
-  var FISH_GEO = [];
+  // ---------- procedural fish: species design table ----------
+  // d: max half-depth (fraction of body length)  g: half-width / half-depth
+  // hd: head/body profile  tl: caudal shape  df: dorsal  af: anal
+  // c: [back, flank, belly, pattern, fin]  pt: pattern  er: eye radius  ue: eye x
+  function _hx(s) { var v = parseInt(s.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+  function _mx(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function _sh(a, k) { return [Math.max(0, Math.min(255, a[0] * k)), Math.max(0, Math.min(255, a[1] * k)), Math.max(0, Math.min(255, a[2] * k))]; }
+  function _sat(a, k) {
+    var l = a[0] * 0.299 + a[1] * 0.587 + a[2] * 0.114;
+    return [Math.max(0, Math.min(255, l + (a[0] - l) * k)), Math.max(0, Math.min(255, l + (a[1] - l) * k)), Math.max(0, Math.min(255, l + (a[2] - l) * k))];
+  }
+  function _cs(a, al) { return 'rgba(' + Math.round(a[0]) + ',' + Math.round(a[1]) + ',' + Math.round(a[2]) + ',' + al + ')'; }
 
+  var LOOK_DEF = { d: 0.16, g: 0.55, hd: 'point', tl: 'fork', df: 'long', af: 'short', pt: 'plain', er: 0.021, ue: 0.088, sup: 2.3, sc: 0, sw: 1 };
+  var FISH_LOOK = [
+    { d: .195, g: .46, hd: 'blunt', tl: 'trunc', df: 'long', af: 'long', pt: 'bars', sc: 1, c: ['#3a4a28', '#8b9663', '#e9e6d0', '#28321d', '#6a7c48'], er: .022 },
+    { d: .088, g: .82, hd: 'blunt', tl: 'round', df: 'long', af: 'long', pt: 'mottle', sc: 0, c: ['#2c2d24', '#4b4b3a', '#bcb79f', '#1d1d15', '#3a3a2d'], er: .011, ue: .062, barb: 4 },
+    { d: .155, g: .62, hd: 'blunt', tl: 'fork', df: 'long', af: 'short', pt: 'bigsc', sc: 1, sw: 1.7, c: ['#4a3818', '#a37f33', '#ddcb92', '#5b451c', '#6d5024'], er: .020 },
+    { d: .148, g: .58, hd: 'blunt', tl: 'fork', df: 'short', af: 'long', pt: 'plain', sc: 1, c: ['#5a6a73', '#bcc7cb', '#eff2f1', '#3f4c55', '#8b989d'], er: .019 },
+    { d: .132, g: .60, hd: 'blunt', tl: 'fork', df: 'short', af: 'long', pt: 'bigsc', sc: 1, sw: 1.5, c: ['#3f472a', '#929766', '#e4e4cf', '#4c5231', '#6c7252'], er: .018 },
+    { d: .190, g: .44, hd: 'blunt', tl: 'trunc', df: 'long', af: 'long', pt: 'bars', sc: 1, c: ['#37421f', '#7d8845', '#d98d58', '#25301a', '#6d7c3a'], er: .021 },
+    { d: .160, g: .54, hd: 'point', tl: 'fork', df: 'long', af: 'short', pt: 'spots', sc: 1, c: ['#49512c', '#adb28a', '#ecead6', '#39402a', '#7d7b4e'], er: .019 },
+    { d: .190, g: .45, hd: 'blunt', tl: 'trunc', df: 'long', af: 'long', pt: 'bars', sc: 1, c: ['#3a4a5e', '#8c98a6', '#eaeef2', '#2c3a4c', '#5f7086'], er: .022 },
+    { d: .058, g: .70, hd: 'eel', tl: 'point', df: 'short', af: 'none', pt: 'plain', sc: 0, c: ['#4a3f2c', '#6d5c40', '#cbbfa2', '#3a3122', '#5b4b35'], er: .009, ue: .05 },
+    { d: .118, g: .62, hd: 'point', tl: 'fork', df: 'short', af: 'short', pt: 'hlines', sc: 1, c: ['#3a4854', '#bcc9d0', '#f1f3f3', '#2b3946', '#b9642e'], er: .020 },
+    { d: .183, g: .46, hd: 'blunt', tl: 'trunc', df: 'long', af: 'long', pt: 'bars', sc: 1, c: ['#45503f', '#9ba18d', '#f0e8d2', '#333c30', '#78806a'], er: .021 },
+    { d: .132, g: .58, hd: 'blunt', tl: 'fork', df: 'long', af: 'short', pt: 'bigsc', sc: 1, sw: 1.4, c: ['#363f2d', '#6e7657', '#d1cfba', '#414a35', '#4f5742'], er: .018 },
+    { d: .112, g: .62, hd: 'snout', tl: 'fork', df: 'long', af: 'long', pt: 'plain', sc: 1, c: ['#585440', '#9d957c', '#e0dac4', '#45412f', '#6c6350'], er: .017 },
+    { d: .100, g: .74, hd: 'flat', tl: 'fork', df: 'short', af: 'long', pt: 'mottle', sc: 0, c: ['#37414d', '#6f7985', '#cfd4d4', '#28313b', '#4f5967'], er: .014, barb: 4 },
+    { d: .082, g: .84, hd: 'blunt', tl: 'round', df: 'long', af: 'long', pt: 'mottle', sc: 0, c: ['#31352a', '#505641', '#b6b79f', '#23271c', '#3d4232'], er: .010, ue: .058, barb: 4 },
+    { d: .160, g: .68, hd: 'blunt', tl: 'fork', df: 'spine', af: 'short', pt: 'spots', sc: 0, c: ['#77603f', '#b39874', '#e0d3b8', '#4b3a24', '#8b7252'], er: .022, barb: 3 },
+    { d: .112, g: .60, hd: 'point', tl: 'fork', df: 'short', af: 'short', pt: 'plain', sc: 1, c: ['#576874', '#c6d0d6', '#f3f5f4', '#42505c', '#d08a4a'], er: .020 },
+    { d: .142, g: .66, hd: 'blunt', tl: 'fork', df: 'spine', af: 'short', pt: 'plain', sc: 1, c: ['#48535e', '#aab4bc', '#eff1f2', '#36414b', '#707b87'], er: .023, ue: .075 },
+    { d: .096, g: .74, hd: 'flat', tl: 'fork', df: 'short', af: 'long', pt: 'mottle', sc: 0, c: ['#3b3831', '#605c51', '#c6c1b3', '#282620', '#4a463c'], er: .013, barb: 4 },
+    { d: .100, g: .82, hd: 'blunt', tl: 'round', df: 'none', af: 'long', pt: 'blotch', sc: 0, c: ['#48422f', '#6f6549', '#cbc2a6', '#2e2a1d', '#4e4736'], er: .010, ue: .06, barb: 3 },
+    { d: .136, g: .58, hd: 'point', tl: 'fork', df: 'spine', af: 'short', pt: 'plain', sc: 1, c: ['#4a5962', '#bcc6cb', '#f3f5f5', '#39464f', '#7e8c94'], er: .021 },
+    { d: .205, g: .40, hd: 'blunt', tl: 'fork', df: 'spine', af: 'short', pt: 'gold', sc: 1, c: ['#7a8794', '#d8d1c4', '#f6f2ea', '#9a8352', '#b18b86'], er: .022 },
+    { d: .158, g: .50, hd: 'steep', tl: 'fork', df: 'spine', af: 'short', pt: 'hlines', sc: 1, c: ['#a94c36', '#d97a4c', '#f2ddc9', '#e6c98c', '#c96a44'], er: .020, barb: 2 },
+    { d: .178, g: .58, hd: 'blunt', tl: 'round', df: 'spine', af: 'short', pt: 'mottle', sc: 1, c: ['#4b4133', '#80725b', '#d2c7b1', '#a89a80', '#5f5443'], er: .019 },
+    { d: .176, g: .52, hd: 'point', tl: 'fork', df: 'spine', af: 'short', pt: 'spots', sc: 1, c: ['#6b7d90', '#c6cfd8', '#f2f3f5', '#4f7fa8', '#c98a92'], er: .020 },
+    { d: .132, g: .56, hd: 'flat', tl: 'fork', df: 'spine', af: 'short', pt: 'hlines', sc: 1, c: ['#48545a', '#acb8bd', '#f0f2f2', '#8f9a9e', '#6e7c84'], er: .016 },
+    { d: .182, g: .50, hd: 'blunt', tl: 'lunate', df: 'long', af: 'short', pt: 'net', sc: 1, sw: 1.3, c: ['#2d6b7b', '#54a48c', '#c6e3d4', '#d98a6a', '#3f8f9a'], er: .019 },
+    { d: .190, g: .52, hd: 'blunt', tl: 'trunc', df: 'spine', af: 'short', pt: 'spots', sc: 1, c: ['#a3352a', '#cf4c2e', '#f0a888', '#3f7fbf', '#b03a2a'], er: .020 },
+    { d: .116, g: .60, hd: 'point', tl: 'lunate', df: 'spine', af: 'short', pt: 'vbars', sc: 1, c: ['#2e4967', '#c9d4dc', '#f5f7f7', '#1d3350', '#5b6e84'], er: .020 },
+    { d: .186, g: .50, hd: 'blunt', tl: 'fork', df: 'spine', af: 'short', pt: 'spots', sc: 1, c: ['#585832', '#9c9761', '#e8e4c8', '#c8d4dc', '#c2a35c'], er: .020 },
+    { d: .210, g: .40, hd: 'blunt', tl: 'fork', df: 'spine', af: 'short', pt: 'bands', sc: 1, c: ['#59686e', '#d1d6d6', '#f5f5f3', '#15181a', '#6a777c'], er: .022 },
+    { d: .150, g: .78, hd: 'point', tl: 'lunate', df: 'spine', af: 'short', pt: 'yellow', sc: 1, c: ['#1d3d61', '#8fa6b8', '#e9edf0', '#e8b52c', '#e8b52c'], er: .021 },
+    { d: .135, g: .76, hd: 'blunt', tl: 'round', df: 'long', af: 'short', pt: 'giraffe', sc: 0, c: ['#8a7448', '#b39d6d', '#e2d6b6', '#463721', '#8a7448'], er: .014, ue: .07, barb: 4 }
+  ];
+  function fishLook(i) {
+    var L = FISH_LOOK[i] || {}, o = {};
+    for (var k in LOOK_DEF) o[k] = LOOK_DEF[k];
+    for (var k2 in L) o[k2] = L[k2];
+    o.bk = _sat(_hx(o.c[0]), 1.30); o.fl = _sat(_hx(o.c[1]), 1.30);
+    o.bl = _sat(_sh(_hx(o.c[2]), 0.74), 1.10); o.pt2 = _sat(_hx(o.c[3]), 1.35); o.fn = _sat(_hx(o.c[4]), 1.30);
+    return o;
+  }
+  // ---------- body profile ----------
+  var HEAD_CP = {
+    point: [[0, .05], [.05, .46], [.16, .82], [.33, 1], [.55, .95], [.75, .62], [.9, .34], [1, .21]],
+    blunt: [[0, .30], [.07, .74], [.2, .95], [.34, 1], [.55, .93], [.75, .62], [.9, .35], [1, .23]],
+    steep: [[0, .12], [.04, .58], [.11, .93], [.25, 1], [.5, .94], [.75, .60], [.9, .33], [1, .22]],
+    flat:  [[0, .26], [.06, .68], [.18, .93], [.34, 1], [.58, .90], [.78, .58], [.9, .34], [1, .22]],
+    snout: [[0, .08], [.07, .26], [.17, .64], [.33, .93], [.52, 1], [.72, .66], [.88, .36], [1, .22]],
+    eel:   [[0, .46], [.05, .82], [.13, 1], [.4, .98], [.7, .76], [.88, .46], [1, .20]]
+  };
+  var WID_CP = [[0, .55], [.08, .86], [.22, 1], [.5, .96], [.75, .76], [.9, .56], [1, .44]];
 
-  function buildFishSpriteFromImage(im) {
-    var w = im.width, h = im.height;
-    var c = document.createElement('canvas'); c.width = w; c.height = h;
-    var cc = c.getContext('2d'); cc.drawImage(im, 0, 0);
-    var d = cc.getImageData(0, 0, w, h).data;
-    var minX = w, maxX = -1, minY = h, maxY = -1;
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        if (d[(y * w + x) * 4 + 3] > 40) {
-          if (x < minX) minX = x; if (x > maxX) maxX = x;
-          if (y < minY) minY = y; if (y > maxY) maxY = y;
-        }
-      }
-    }
-    if (maxX < minX || maxY < minY) { minX = 0; maxX = w - 1; minY = 0; maxY = h - 1; }
-    var bw = (maxX - minX + 1) / w, bh = (maxY - minY + 1) / h;
-    var aspect = Math.max(0.12, bh / bw) * 1.08;
-    var geo = new THREE.PlaneGeometry(1, aspect, 30, 3);
-    var uv = geo.attributes.uv;
-    var u0 = minX / w, u1 = (maxX + 1) / w;
-    var v0 = 1 - (maxY + 1) / h, v1 = 1 - minY / h;
-    for (var i = 0; i < uv.count; i++) {
-      uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
-    }
-    uv.needsUpdate = true;
-    return geo;
+  function mkProf(cps) {
+    var n = cps.length;
+    return function (u) {
+      u = u < 0 ? 0 : (u > 1 ? 1 : u);
+      var i = 0;
+      while (i < n - 2 && u > cps[i + 1][0]) i++;
+      var p0 = cps[Math.max(0, i - 1)], p1 = cps[i], p2 = cps[i + 1], p3 = cps[Math.min(n - 1, i + 2)];
+      var t = (u - p1[0]) / Math.max(1e-6, p2[0] - p1[0]);
+      var t2 = t * t, t3 = t2 * t;
+      return 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+    };
   }
 
-  function buildFishGeoFromImage(im) {
-    var w = im.width, h = im.height;
-    var c = document.createElement('canvas'); c.width = w; c.height = h;
-    var cc = c.getContext('2d'); cc.drawImage(im, 0, 0);
-    var data = cc.getImageData(0, 0, w, h).data;
-    var tops = [], bots = [];
-    for (var x = 0; x < w; x++) {
-      var t = -1, b = -1;
-      for (var y = 0; y < h; y++) {
-        if (data[(y * w + x) * 4 + 3] > 40) { if (t < 0) t = y; b = y; }
-      }
-      tops.push(t); bots.push(b);
-    }
-    for (var i1 = 0; i1 < w; i1++) { if (tops[i1] < 0) { tops[i1] = h * 0.42; bots[i1] = h * 0.58; } }
-    function sm(arr) {
-      var out = arr.slice(0);
-      for (var pass = 0; pass < 4; pass++) {
-        for (var k = 1; k < out.length - 1; k++) out[k] = (out[k - 1] + out[k] * 2 + out[k + 1]) / 4;
-      }
-      return out;
-    }
-    tops = sm(tops); bots = sm(bots);
+  var P_X0 = -0.50, P_X1 = 0.305;   // snout tip .. caudal peduncle
 
-    var RINGS = 44, SEG = 14;
-    var pos = [], uv = [], idx = [];
-    for (var ri = 0; ri <= RINGS; ri++) {
-      var u = ri / RINGS;
-      var px = Math.min(w - 1, Math.max(0, Math.round(u * (w - 1))));
-      var hh = Math.max(2, (bots[px] - tops[px]) / 2);
-      var halfH = hh / w;
-      var kk = Math.max(0, (u - 0.52) / 0.48);
-      var halfD = halfH * 0.82 * (1 - 0.86 * kk * kk);
-      var vTop = tops[px] / h, vBot = bots[px] / h;
-      for (var sj = 0; sj <= SEG; sj++) {
-        var a = sj / SEG * Math.PI * 2;
-        var sy = Math.sin(a), cz = Math.cos(a);
-        var bulge = sy < 0 ? 1.10 : 0.97;
-        pos.push(u - 0.5, halfH * sy * bulge, halfD * cz);
-        uv.push(u, vTop + (0.5 - 0.5 * sy) * (vBot - vTop));
+  function fishShape(L) {
+    var pd = mkProf(HEAD_CP[L.hd] || HEAD_CP.point), pw = mkProf(WID_CP);
+    var D = L.d, G = L.g;
+    return {
+      L: L, x0: P_X0, x1: P_X1, sup: L.sup,
+      hd: function (u) { return Math.max(0.004, D * pd(u)); },
+      hw: function (u) { return Math.max(0.003, D * pd(u) * G * pw(u)); },
+      ue: L.ue, er: L.er
+    };
+  }
+
+  function surfY(P, u, vy) {
+    var a = Math.asin(Math.max(-1, Math.min(1, vy)));
+    var s = Math.sin(a), c = Math.cos(a);
+    var e = 2 / P.sup;
+    var yy = (s < 0 ? -1 : 1) * Math.pow(Math.abs(s), e);
+    return P.hd(u) * yy;
+  }
+
+  function buildBodyGeo(P) {
+    var RINGS = 46, SEG = 20;
+    var pos = [], uv = [], idx = [], i, j;
+    var e = 2 / P.sup;
+    for (i = 0; i <= RINGS; i++) {
+      var u = i / RINGS;
+      var x = P.x0 + u * (P.x1 - P.x0);
+      var hd = P.hd(u), hw = P.hw(u);
+      for (j = 0; j <= SEG; j++) {
+        var a = j / SEG * Math.PI * 2;
+        var s = Math.sin(a), c = Math.cos(a);
+        var vy = (s < 0 ? -1 : 1) * Math.pow(Math.abs(s), e);
+        var vz = (c < 0 ? -1 : 1) * Math.pow(Math.abs(c), e);
+        var yy = hd * vy * (vy < 0 ? 0.95 : 1.0);
+        pos.push(x, yy, hw * vz);
+        uv.push(u, 0.5 + 0.5 * vy);
       }
     }
-    for (var r2 = 0; r2 < RINGS; r2++) {
-      for (var s2 = 0; s2 < SEG; s2++) {
-        var a1 = r2 * (SEG + 1) + s2, b1 = a1 + 1, c1 = a1 + SEG + 1, d1 = c1 + 1;
+    for (i = 0; i < RINGS; i++) {
+      for (j = 0; j < SEG; j++) {
+        var a1 = i * (SEG + 1) + j, b1 = a1 + 1, c1 = a1 + SEG + 1, d1 = c1 + 1;
         idx.push(a1, c1, b1, b1, c1, d1);
       }
     }
-    // nose + tail caps
-    var nHead = pos.length / 3;
-    pos.push(-0.52, 0, 0); uv.push(0.02, 0.5);
-    for (var ch = 0; ch < SEG; ch++) idx.push(nHead, ch + 1, ch);
-    var nTail = pos.length / 3;
-    pos.push(0.52, 0, 0); uv.push(0.98, 0.5);
-    var tailBase = RINGS * (SEG + 1);
-    for (var ct = 0; ct < SEG; ct++) idx.push(nTail, tailBase + ct, tailBase + ct + 1);
-    var eyePx = Math.round(w * 0.20);
-    var eyeHH = Math.max(2, (bots[eyePx] - tops[eyePx]) / 2) / w;
+    // snout cap
+    var nh = pos.length / 3;
+    pos.push(P.x0 - 0.012, 0, 0); uv.push(0, 0.5);
+    for (j = 0; j < SEG; j++) idx.push(nh, j + 1, j);
+    // caudal peduncle cap
+    var nt = pos.length / 3;
+    pos.push(P.x1 + 0.006, 0, 0); uv.push(1, 0.5);
+    var tb = RINGS * (SEG + 1);
+    for (j = 0; j < SEG; j++) idx.push(nt, tb + j, tb + j + 1);
     var g = new THREE.BufferGeometry();
-    g.userData = { eyeHH: eyeHH, eyeHD: eyeHH * 0.52 };
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
   }
+  // ---------- skin texture ----------
+  var SKIN_W = 512, SKIN_H = 256, SKIN_AS = 0.52;
 
-  (function () {
-    for (var _bi = 0; _bi < FISH_DATA.length; _bi++) {
-      (function (k) {
-        var im = new Image();
-        im.onload = function () {
-          try {
-            var w = im.width, h = im.height;
-            var c1 = document.createElement('canvas'); c1.width = w; c1.height = h;
-            var x1 = c1.getContext('2d'); x1.drawImage(im, 0, 0);
-            var d1 = x1.getImageData(0, 0, w, h).data;
-            var sr = 0, sg = 0, sb = 0, sn = 0;
-            for (var pi = 0; pi < w * h; pi += 5) {
-              if (d1[pi * 4 + 3] > 220) { sr += d1[pi * 4]; sg += d1[pi * 4 + 1]; sb += d1[pi * 4 + 2]; sn++; }
-            }
-            if (sn < 10) { sr = 110; sg = 105; sb = 92; sn = 1; }
-            var c = document.createElement('canvas'); c.width = w; c.height = h;
-            var x2 = c.getContext('2d');
-            var ar = sr / sn, ag = sg / sn, ab = sb / sn;
-            var grd = x2.createLinearGradient(0, 0, 0, h);
-            grd.addColorStop(0.00, 'rgb(' + Math.round(ar * 0.56) + ',' + Math.round(ag * 0.58) + ',' + Math.round(ab * 0.62) + ')');
-            grd.addColorStop(0.30, 'rgb(' + Math.round(ar * 0.78) + ',' + Math.round(ag * 0.79) + ',' + Math.round(ab * 0.82) + ')');
-            grd.addColorStop(0.55, 'rgb(' + Math.round(ar) + ',' + Math.round(ag) + ',' + Math.round(ab) + ')');
-            grd.addColorStop(1.00, 'rgb(' + Math.round(ar * 1.16) + ',' + Math.round(ag * 1.12) + ',' + Math.round(ab * 1.06) + ')');
-            x2.fillStyle = grd;
-            x2.fillRect(0, 0, w, h);
-            x2.drawImage(im, 0, 0);
-            var t = new THREE.CanvasTexture(c);
-            t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
-            FISH_BODY[k] = t;
-            FISH_GEO[k] = buildFishSpriteFromImage(im);
-            if (liveFish && liveFish.userData.idx === k) setLiveFish(k);
-          } catch (e) { window.__geoErr = String((e && e.message) || e); }
-        };
-        im.src = FISH_DATA[k].img;
-      })(_bi);
+  function makeSkin(L, seed) {
+    var W = SKIN_W, H = SKIN_H, AS = SKIN_AS;
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var x = cv.getContext('2d');
+    var v = seed * 7919 + 13;
+    function rnd() { v = (v * 1103515245 + 12345) & 0x7fffffff; return v / 0x7fffffff; }
+    var bk = L.bk, fl = L.fl, bl = L.bl, pc = L.pt2, fc = L.fn;
+
+    // base body gradient: dark back -> flank -> pale belly
+    var g = x.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0.00, _cs(_sh(bk, 0.90), 1));
+    g.addColorStop(0.15, _cs(bk, 1));
+    g.addColorStop(0.36, _cs(_mx(bk, fl, 0.70), 1));
+    g.addColorStop(0.54, _cs(fl, 1));
+    g.addColorStop(0.70, _cs(_mx(fl, bl, 0.38), 1));
+    g.addColorStop(0.85, _cs(_mx(fl, bl, 0.78), 1));
+    g.addColorStop(0.94, _cs(bl, 1));
+    g.addColorStop(1.00, _cs(_sh(bl, 0.92), 1));
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+
+    // subtle sheen along the flank
+    var sg = x.createLinearGradient(0, H * 0.22, 0, H * 0.62);
+    sg.addColorStop(0, 'rgba(255,255,255,0)');
+    sg.addColorStop(0.5, 'rgba(255,255,255,' + (0.13 + rnd() * 0.06) + ')');
+    sg.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = sg; x.fillRect(0, H * 0.2, W, H * 0.44);
+
+    function blob(cx, cy, rx, col, al, wob) {
+      x.beginPath();
+      var n = 9;
+      for (var i = 0; i <= n; i++) {
+        var a = i / n * Math.PI * 2;
+        var rr = 1 + Math.sin(a * 3 + cx) * wob;
+        var px = cx + Math.cos(a) * rx * rr, py = cy + Math.sin(a) * rx * AS * rr;
+        if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+      }
+      x.closePath(); x.fillStyle = _cs(col, al); x.fill();
     }
-  })();
+    function vband(cx, wid, y0, y1, col, al) {
+      var bg = x.createLinearGradient(cx - wid, 0, cx + wid, 0);
+      bg.addColorStop(0, _cs(col, 0));
+      bg.addColorStop(0.5, _cs(col, al));
+      bg.addColorStop(1, _cs(col, 0));
+      x.fillStyle = bg; x.fillRect(cx - wid, y0, wid * 2, y1 - y0);
+    }
 
-  var eyeMat = new THREE.MeshPhongMaterial({ color: 0x0b0c0e, shininess: 220, specular: 0xffffff });
-  var eyeRingMat = new THREE.MeshPhongMaterial({ color: 0xc9b271, shininess: 60, specular: 0x554422 });
-  function buildLiveFish() {
-    var mat = new THREE.MeshBasicMaterial({ map: FISH_TEX[0], transparent: true, alphaTest: 0.42, side: THREE.DoubleSide });
-    var mesh = new THREE.Mesh(FISH_GEO[0] || new THREE.BoxGeometry(1, 0.3, 0.12), mat);
-    var g = new THREE.Group();
-    g.add(mesh);
-    var eyes = new THREE.Group();
+    var i, cx, cy, rx;
+    var pt = L.pt;
+    if (pt === 'bars' || pt === 'bands') {
+      var nb = pt === 'bands' ? 3 : 8;
+      for (i = 0; i < nb; i++) {
+        cx = W * (0.13 + i * (0.74 / Math.max(1, nb - 1))) + (rnd() - 0.5) * 10;
+        vband(cx, (pt === 'bands' ? 26 : 7.5) + rnd() * 3, -4, H * (pt === 'bands' ? 0.86 : 0.70), pc, pt === 'bands' ? 0.92 : 0.78);
+      }
+    } else if (pt === 'vbars') {
+      for (i = 0; i < 17; i++) vband(W * (0.16 + i * 0.048), 3.2, 0, H * 0.5, pc, 0.62);
+    } else if (pt === 'hlines') {
+      for (i = 0; i < 7; i++) {
+        var y0 = H * (0.12 + i * 0.062);
+        x.strokeStyle = _cs(pc, 0.3 + rnd() * 0.18); x.lineWidth = 1.4 + rnd() * 2.2;
+        x.beginPath(); x.moveTo(W * 0.1, y0);
+        for (var hx2 = 0.1; hx2 < 0.95; hx2 += 0.05) x.lineTo(W * hx2, y0 + Math.sin(hx2 * 9 + i) * 3);
+        x.stroke();
+      }
+    } else if (pt === 'spots') {
+      for (i = 0; i < 90; i++) {
+        cx = W * (0.06 + rnd() * 0.88); cy = H * (0.06 + Math.pow(rnd(), 0.8) * 0.62);
+        rx = 2.4 + rnd() * 5.2;
+        blob(cx, cy, rx, pc, 0.42 + rnd() * 0.34, 0.12);
+      }
+    } else if (pt === 'blotch') {
+      for (i = 0; i < 26; i++) {
+        cx = W * (0.04 + rnd() * 0.92); cy = H * (0.04 + rnd() * 0.66);
+        rx = 9 + rnd() * 20;
+        blob(cx, cy, rx * 1.15, _sh(pc, 1.9), 0.16, 0.3);
+        blob(cx, cy, rx, pc, 0.62 + rnd() * 0.22, 0.35);
+      }
+    } else if (pt === 'mottle') {
+      for (i = 0; i < 150; i++) {
+        cx = W * (0.02 + rnd() * 0.96); cy = H * (0.02 + rnd() * 0.7);
+        rx = 5 + rnd() * 17;
+        blob(cx, cy, rx, pc, 0.10 + rnd() * 0.16, 0.45);
+      }
+      for (i = 0; i < 70; i++) {
+        cx = W * rnd(); cy = H * (0.1 + rnd() * 0.6);
+        blob(cx, cy, 3 + rnd() * 7, _sh(bl, 0.9), 0.10 + rnd() * 0.12, 0.4);
+      }
+    } else if (pt === 'giraffe') {
+      for (i = 0; i < 22; i++) {
+        cx = W * (0.03 + rnd() * 0.94); cy = H * (0.02 + rnd() * 0.66);
+        rx = 11 + rnd() * 17;
+        blob(cx, cy, rx * 1.25, _sh(bl, 0.98), 0.2, 0.28);
+        blob(cx, cy, rx, pc, 0.62, 0.26);
+      }
+    } else if (pt === 'gold') {
+      vband(W * 0.115, 15, 0, H * 0.8, pc, 0.72);
+      blob(W * 0.885, H * 0.34, 13, _sh(pc, 0.55), 0.6, 0.2);
+    } else if (pt === 'yellow') {
+      var yg = x.createLinearGradient(0, H * 0.2, 0, H * 0.5);
+      yg.addColorStop(0, _cs(pc, 0)); yg.addColorStop(0.5, _cs(pc, 0.55)); yg.addColorStop(1, _cs(pc, 0));
+      x.fillStyle = yg; x.fillRect(W * 0.2, H * 0.2, W * 0.66, H * 0.3);
+    }
+
+    // pale belly, pattern fades out toward the underside
+    var bw = x.createLinearGradient(0, H * 0.78, 0, H);
+    bw.addColorStop(0.00, _cs(bl, 0));
+    bw.addColorStop(0.42, _cs(bl, 0.30));
+    bw.addColorStop(0.75, _cs(bl, 0.52));
+    bw.addColorStop(1.00, _cs(_sh(bl, 0.90), 0.70));
+    x.fillStyle = bw; x.fillRect(0, H * 0.78, W, H * 0.22);
+
+    // ---- scales ----
+    var big = (pt === 'bigsc');
+    var dx = 13.0 * L.sw * (big ? 1.55 : 1.0), dy = dx * AS;
+    var row = 0, sxs;
+    for (var sy = dy * 0.7; sy < H * 1.02; sy += dy * 0.86) {
+      var off = (row % 2) ? dx * 0.5 : 0;
+      for (sxs = off - dx; sxs < W + dx; sxs += dx) {
+        x.beginPath();
+        x.ellipse(sxs, sy, dx * 0.54, dy * 0.54, 0, Math.PI * 0.06, Math.PI * 0.94);
+        x.strokeStyle = 'rgba(0,0,0,' + (big ? 0.30 : 0.17) + ')'; x.lineWidth = big ? 1.7 : 1.2; x.stroke();
+        x.beginPath();
+        x.ellipse(sxs, sy - dy * 0.22, dx * 0.54, dy * 0.54, 0, Math.PI * 0.06, Math.PI * 0.94);
+        x.strokeStyle = 'rgba(255,255,255,' + (big ? 0.26 : 0.15) + ')'; x.lineWidth = big ? 1.5 : 1.0; x.stroke();
+      }
+      row++;
+    }
+    if (pt === 'net') {
+      for (var ny = dy * 0.7, r2 = 0; ny < H; ny += dy * 0.9, r2++) {
+        for (var nx = ((r2 % 2) ? dx * 0.5 : 0) - dx; nx < W + dx; nx += dx) {
+          x.beginPath(); x.ellipse(nx, ny, dx * 0.6, dy * 0.6, 0, Math.PI * 0.06, Math.PI * 0.94);
+          x.strokeStyle = _cs(pc, 0.42); x.lineWidth = 2.2; x.stroke();
+        }
+      }
+    }
+
+    // ---- lateral line ----
+    x.strokeStyle = 'rgba(0,0,0,0.20)'; x.lineWidth = 1.7;
+    x.beginPath();
+    for (var lx = 0.1; lx < 0.9; lx += 0.02) {
+      var ly = H * (0.44 + Math.sin(lx * 7) * 0.012);
+      if (lx < 0.11) x.moveTo(W * lx, ly); else x.lineTo(W * lx, ly);
+    }
+    x.stroke();
+    x.fillStyle = 'rgba(0,0,0,0.22)';
+    for (var lpx = 0.16; lpx < 0.86; lpx += 0.035) {
+      x.beginPath(); x.arc(W * lpx, H * (0.44 + Math.sin(lpx * 7) * 0.012), 1.1, 0, 6.283); x.fill();
+    }
+
+    // ---- head ----
+    var hg = x.createLinearGradient(0, 0, W * 0.16, 0);
+    hg.addColorStop(0, _cs(_sh(bk, 0.80), 0.55));
+    hg.addColorStop(1, _cs(_sh(bk, 0.80), 0));
+    x.fillStyle = hg; x.fillRect(0, 0, W * 0.16, H);
+    // operculum (gill cover)
+    x.beginPath();
+    x.moveTo(W * 0.155, H * 0.18);
+    x.quadraticCurveTo(W * 0.20, H * 0.46, W * 0.125, H * 0.76);
+    x.strokeStyle = 'rgba(0,0,0,0.46)'; x.lineWidth = 3.0; x.stroke();
+    x.beginPath();
+    x.moveTo(W * 0.185, H * 0.20);
+    x.quadraticCurveTo(W * 0.225, H * 0.46, W * 0.155, H * 0.74);
+    x.strokeStyle = 'rgba(255,255,255,0.20)'; x.lineWidth = 2.4; x.stroke();
+    // gill slit behind the cover
+    x.beginPath();
+    x.moveTo(W * 0.205, H * 0.42);
+    x.quadraticCurveTo(W * 0.215, H * 0.55, W * 0.205, H * 0.68);
+    x.strokeStyle = 'rgba(0,0,0,0.20)'; x.lineWidth = 2.2; x.stroke();
+    // mouth
+    x.beginPath();
+    var mg = x.createLinearGradient(0, H * 0.40, 0, H * 0.60);
+    mg.addColorStop(0, 'rgba(16,10,8,0)');
+    mg.addColorStop(0.5, 'rgba(16,10,8,0.86)');
+    mg.addColorStop(1, 'rgba(16,10,8,0)');
+    x.fillStyle = mg;
+    x.beginPath();
+    x.moveTo(0, H * 0.40);
+    x.quadraticCurveTo(W * 0.030, H * 0.47, W * 0.052, H * 0.46);
+    x.lineTo(W * 0.052, H * 0.54);
+    x.quadraticCurveTo(W * 0.030, H * 0.55, 0, H * 0.60);
+    x.closePath(); x.fill();
+    // eye socket
+    var ex = W * L.ue, ey = H * 0.30;
+    var erx = L.er * W * 1.55, ery = erx * AS;
+    x.beginPath(); x.ellipse(ex, ey, erx * 1.25, ery * 1.25, 0, 0, 6.283);
+    x.fillStyle = _cs(_mx(bl, fl, 0.35), 0.55); x.fill();
+    x.beginPath(); x.ellipse(ex, ey, erx, ery, 0, 0, 6.283);
+    x.fillStyle = _cs(_sh(pc, 0.7), 0.72); x.fill();
+    // fin base shading near the tail
+    var tg = x.createLinearGradient(W * 0.82, 0, W, 0);
+    tg.addColorStop(0, _cs(_sh(bk, 0.7), 0)); tg.addColorStop(1, _cs(_sh(bk, 0.7), 0.22));
+    x.fillStyle = tg; x.fillRect(W * 0.82, 0, W * 0.18, H);
+
+    x.globalCompositeOperation = 'multiply';
+    x.fillStyle = 'rgb(240,238,242)';
+    x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = 'source-over';
+    var tex = new THREE.CanvasTexture(cv);
+    tex.minFilter = THREE.LinearMipMapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    if (renderer.capabilities.getMaxAnisotropy) tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    return tex;
+  }
+
+  // ---------- fins ----------
+  var _finTex = {};
+  function finTexture(kind) {
+    if (_finTex[kind]) return _finTex[kind];
+    var W = 256, H = 256;
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var x = c.getContext('2d');
+    x.clearRect(0, 0, W, H);
+    var g = x.createLinearGradient(0, H, 0, 0);
+    g.addColorStop(0.00, 'rgba(198,198,198,1.00)');
+    g.addColorStop(0.60, 'rgba(206,206,206,1.00)');
+    g.addColorStop(0.90, 'rgba(212,212,212,0.99)');
+    g.addColorStop(1.00, 'rgba(218,218,218,0.94)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    var i, n = 13, tx, sx0;
+    for (i = 0; i <= n; i++) {
+      if (kind === 'fan') { sx0 = W * 0.5; tx = i / n * W; }
+      else { sx0 = i / n * W; tx = i / n * W; }
+      x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = 2.6;
+      x.beginPath(); x.moveTo(sx0, H); x.lineTo(tx, -4); x.stroke();
+      x.strokeStyle = 'rgba(0,0,0,0.16)'; x.lineWidth = 1.7;
+      x.beginPath(); x.moveTo(sx0 + 2.2, H); x.lineTo(tx + 2.2, -4); x.stroke();
+    }
+    x.globalCompositeOperation = 'destination-out';
+    var fg = x.createLinearGradient(0, 0, 0, H * 0.10);
+    fg.addColorStop(0, 'rgba(0,0,0,0.14)');
+    fg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = fg; x.fillRect(0, 0, W, H * 0.07);
+    x.globalCompositeOperation = 'source-over';
+    var t = new THREE.CanvasTexture(c);
+    t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    _finTex[kind] = t; return t;
+  }
+
+  function fanGeo(tips) {
+    var n = tips.length, pos = [0, 0, 0], uv = [0.5, 0.02], idx = [], i;
+    for (i = 0; i < n; i++) { pos.push(tips[i][0], tips[i][1], tips[i][2]); uv.push(i / (n - 1), 1); }
+    for (i = 0; i < n - 1; i++) idx.push(0, i + 1, i + 2);
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
+
+  function caudalGeo(tips) {
+    var n = tips.length, pos = [], uv = [], idx = [], i;
+    var bw = 0.090, bh = 0.055;
+    pos.push(-bw, -bh, 0); uv.push(0.5, 0.0);
+    pos.push(-bw, bh, 0); uv.push(0.5, 0.0);
+    for (i = 0; i < n; i++) { pos.push(tips[i][0], tips[i][1], tips[i][2]); uv.push(i / (n - 1), 1); }
+    for (i = 0; i < n - 1; i++) {
+      var t0 = i + 2, t1 = i + 3;
+      idx.push(0, t0, t1, 1, t1, t0);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
+
+  function stripGeo(bp, tp) {
+    var n = bp.length, pos = [], uv = [], idx = [], i;
+    for (i = 0; i < n; i++) {
+      pos.push(bp[i][0], bp[i][1], bp[i][2]); uv.push(i / (n - 1), 0);
+      pos.push(tp[i][0], tp[i][1], tp[i][2]); uv.push(i / (n - 1), 1);
+    }
+    for (i = 0; i < n - 1; i++) {
+      var a = i * 2, b = a + 1, c2 = a + 2, d = a + 3;
+      idx.push(a, b, c2, b, d, c2);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
+
+  function caudalTips(L) {
+    var A, R0, Rh, pw, shape = L.tl;
+    if (shape === 'lunate') { A = 0.80; R0 = 0.132; Rh = 0.196; pw = 2.0; }
+    else if (shape === 'fork') { A = 0.78; R0 = 0.145; Rh = 0.140; pw = 1.5; }
+    else if (shape === 'trunc') { A = 0.66; R0 = 0.196; Rh = 0.012; pw = 2.0; }
+    else if (shape === 'round') { A = 0.94; R0 = 0.194; Rh = -0.038; pw = 2.0; }
+    else if (shape === 'point') { A = 0.28; R0 = 0.196; Rh = 0.0; pw = 2.0; }
+    else { A = 0.82; R0 = 0.190; Rh = 0.036; pw = 2.0; }
+    var N = 16, out = [];
+    for (var i = 0; i <= N; i++) {
+      var t = -1 + 2 * i / N;
+      var R = R0 + Rh * Math.pow(Math.abs(t), pw);
+      var ang = t * A;
+      out.push([Math.cos(ang) * R - 0.004, Math.sin(ang) * R, Math.sin(ang * 1.7) * 0.006]);
+    }
+    return out;
+  }
+
+  function dorsalSpec(L) {
+    var df = L.df;
+    if (df === 'none') return null;
+    if (df === 'spine') return { u0: 0.26, u1: 0.66, h0: 0.115, h1: 0, sweep: 0.026 };
+    if (df === 'short') return { u0: 0.30, u1: 0.58, h0: 0.075, h1: 0, sweep: 0.016 };
+    return { u0: 0.23, u1: 0.82, h0: 0.082, h1: 0, sweep: 0.018 };
+  }
+
+  function buildFishModel(idx) {
+    var L = fishLook(idx), P = fishShape(L);
+    var grp = new THREE.Group();
+    var finCol = new THREE.Color(L.c[4]).multiplyScalar(1.12);
+    var ftx = finTexture('fan');
+    var finMat = new THREE.MeshPhongMaterial({
+      map: ftx, color: finCol, transparent: true, opacity: 0.96,
+      side: THREE.DoubleSide, depthWrite: false, shininess: 20, specular: 0x28323a,
+      emissive: 0xffffff, emissiveMap: ftx, emissiveIntensity: 0.10
+    });
+    var finMat2 = finMat.clone();
+    finMat2.map = finTexture('ray');
+    finMat2.opacity = 0.92;
+    finMat2.emissiveMap = finMat2.map;
+
+    var skin = makeSkin(L, idx);
+    var bodyMat = new THREE.MeshPhongMaterial({
+      map: skin, shininess: 82, specular: 0xa9c0cc,
+      emissive: 0xffffff, emissiveMap: skin, emissiveIntensity: 0.34
+    });
+    var body = new THREE.Mesh(buildBodyGeo(P), bodyMat);
+    grp.add(body);
+
+    var fins = [];
+    function addFin(geo, px, py, pz, lag, k, k2) {
+      var m = new THREE.Mesh(geo, finMat);
+      var pv = new THREE.Group();
+      pv.position.set(px, py, pz);
+      pv.add(m);
+      grp.add(pv);
+      fins.push({ m: pv, lag: lag, k: k, k2: k2 || 0 });
+      return pv;
+    }
+
+    var cBaseX = P.x1 - 0.030;
+    var caudMat = finMat.clone();
+    caudMat.opacity = 1.0;
+    caudMat.color = new THREE.Color(L.c[4]).multiplyScalar(0.78);
+    caudMat.emissiveIntensity = 0.10;
+    var caudalMesh = new THREE.Mesh(caudalGeo(caudalTips(L)), caudMat);
+    var caudalPivot = new THREE.Group();
+    caudalPivot.position.set(cBaseX, 0, 0);
+    caudalPivot.add(caudalMesh);
+    grp.add(caudalPivot);
+    fins.push({ m: caudalPivot, lag: 1.1, k: 0.42, k2: 0.0 });
+
+    var ds = dorsalSpec(L);
+    if (ds) {
+      var N = 14, bp = [], tp = [], i, t, u, x0;
+      for (i = 0; i <= N; i++) {
+        t = i / N; u = ds.u0 + (ds.u1 - ds.u0) * t;
+        x0 = P.x0 + u * (P.x1 - P.x0);
+        var yb = P.hd(u) * 0.985;
+        var hh = ds.h0 * (t < 0.28 ? Math.sin(t / 0.28 * Math.PI * 0.5) : Math.pow(1 - (t - 0.28) / 0.72, 0.75));
+        bp.push([x0, yb, 0]);
+        tp.push([x0 + ds.sweep * t, yb + hh, 0]);
+      }
+      grp.add(new THREE.Mesh(stripGeo(bp, tp), finMat2));
+    }
+    var au0 = L.af === 'none' ? 0 : (L.af === 'long' ? 0.50 : 0.66);
+    if (au0) {
+      var N2 = 8, bp2 = [], tp2 = [];
+      for (var j = 0; j <= N2; j++) {
+        var t2 = j / N2, u2 = au0 + (0.90 - au0) * t2;
+        var x2 = P.x0 + u2 * (P.x1 - P.x0), yb2 = -P.hd(u2) * 0.985;
+        var hh2 = 0.055 * (t2 < 0.30 ? Math.sin(t2 / 0.30 * Math.PI * 0.5) : Math.pow(1 - (t2 - 0.30) / 0.70, 0.8));
+        bp2.push([x2, yb2, 0]);
+        tp2.push([x2 + 0.012 * t2, yb2 - hh2, 0]);
+      }
+      grp.add(new THREE.Mesh(stripGeo(bp2, tp2), finMat2));
+    }
+
+    function sideFin(u, vy, len, spread, out, lag) {
+      for (var s = -1; s <= 1; s += 2) {
+        var hd2 = P.hd(u), hw2 = P.hw(u);
+        var a = Math.asin(Math.max(-0.99, Math.min(0.99, vy)));
+        var e2 = 2 / P.sup;
+        var yy = hd2 * (vy < 0 ? -1 : 1) * Math.pow(Math.abs(Math.sin(a)), e2);
+        var zz = hw2 * Math.pow(Math.abs(Math.cos(a)), e2) * s;
+        var tips = [], K = 9;
+        for (var q = 0; q <= K; q++) {
+          var tt = -1 + 2 * q / K, an = tt * spread;
+          tips.push([
+            Math.cos(an) * len - 0.006,
+            Math.sin(an) * len * 0.42 + 0.006,
+            s * (out * (1 - 0.25 * Math.abs(tt)) + 0.012 * Math.sin(an))
+          ]);
+        }
+        var px = P.x0 + u * (P.x1 - P.x0);
+        addFin(fanGeo(tips), px, yy, zz, lag + (s > 0 ? 0.3 : 0), 0.55, 0.3);
+      }
+    }
+    sideFin(0.185, -0.12, 0.122, 0.62, 0.044, 1.6);
+    sideFin(0.33, -0.58, 0.070, 0.56, 0.026, 2.2);
+
+    if (L.barb) {
+      var bmat = new THREE.MeshPhongMaterial({ color: new THREE.Color(L.c[4]).multiplyScalar(0.72), shininess: 18, side: THREE.DoubleSide });
+      var pairs = L.barb >= 4 ? 2 : 1;
+      for (var b = 0; b < pairs; b++) {
+        for (var sgn = -1; sgn <= 1; sgn += 2) {
+          var uB = 0.035 + b * 0.03;
+          var xB = P.x0 + uB * (P.x1 - P.x0);
+          var yB = P.hd(uB) * (b ? -0.45 : 0.10) + (b ? -0.004 : 0.006);
+          var zB = P.hw(uB) * 0.55 * sgn;
+          var L1 = 0.11 + b * 0.05, wB = 0.006;
+          var bp3 = [[xB, yB - wB, zB], [xB, yB + wB, zB]];
+          var tp3 = [[xB + L1, yB - L1 * 0.30 - wB * 0.4, zB + sgn * L1 * 0.30], [xB + L1, yB - L1 * 0.30 + wB * 0.4, zB + sgn * L1 * 0.30]];
+          grp.add(new THREE.Mesh(stripGeo(bp3, tp3), bmat));
+        }
+      }
+    }
+
+    var iris = _mx(_mx(L.fl, L.bl, 0.25), [240, 206, 132], 0.62);
+    var irisMat = new THREE.MeshPhongMaterial({ color: new THREE.Color(_cs(iris, 1)), shininess: 110, specular: 0x777777 });
+    var pupilMat = new THREE.MeshPhongMaterial({ color: 0x08090b, shininess: 240, specular: 0xffffff });
+    var ue = P.ue, hdd = P.hd(ue), hww = P.hw(ue), vyE = 0.40;
+    var er = L.er * 1.12;
+    var ey = hdd * vyE;
+    var ez = hww * Math.pow(Math.cos(Math.asin(vyE)), 2 / P.sup);
     for (var es = -1; es <= 1; es += 2) {
-      var ring = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), eyeRingMat);
-      var ball = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), eyeMat);
-      ring.scale.set(0.055, 0.055, 0.030);
-      ball.scale.set(0.040, 0.040, 0.024);
-      ring.position.set(-0.285, 0.055, es * 0.052);
-      ball.position.set(-0.283, 0.055, es * 0.060);
-      eyes.add(ring); eyes.add(ball);
+      var ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), irisMat);
+      ball.scale.set(er, er, er * 0.9);
+      ball.position.set(P.x0 + ue * (P.x1 - P.x0), ey, es * ez * 0.94);
+      grp.add(ball);
+      var pup = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), pupilMat);
+      pup.scale.set(er * 0.62, er * 0.62, er * 0.62);
+      pup.position.set(P.x0 + ue * (P.x1 - P.x0) - er * 0.10, ey + er * 0.02, es * (ez * 0.94 + er * 0.56));
+      grp.add(pup);
     }
-    var mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), eyeMat);
-    mouth.scale.set(0.020, 0.034, 0.030);
-    mouth.position.set(-0.487, -0.006, 0);
-    eyes.visible = false; mouth.visible = false;
-    g.add(eyes); g.add(mouth);
-    g.userData = { mesh: mesh, idx: -1, base: null, eyes: eyes, mouth: mouth, flat: true };
+
+    grp.userData = { body: body, base: body.geometry.attributes.position.array.slice(0), fins: fins, P: P, L: L };
+    return grp;
+  }
+
+  var FISH_MODEL = {};
+  function getFishModel(idx) {
+    if (!FISH_MODEL[idx]) FISH_MODEL[idx] = buildFishModel(idx);
+    return FISH_MODEL[idx];
+  }
+
+  function buildLiveFish() {
+    var g = new THREE.Group();
+    g.userData = { model: null, body: null, base: null, fins: [], idx: -1, flat: false };
     g.visible = false;
     scene.add(g);
     return g;
@@ -1106,32 +1544,44 @@
 
   function setLiveFish(idx) {
     if (!liveFish) return;
-    if (FISH_GEO[idx]) liveFish.userData.mesh.geometry = FISH_GEO[idx];
-    if (FISH_TEX[idx]) liveFish.userData.mesh.material.map = FISH_TEX[idx];
-    liveFish.userData.mesh.material.needsUpdate = true;
-    liveFish.userData.idx = idx;
-    liveFish.userData.base = liveFish.userData.mesh.geometry.attributes.position.array.slice(0);
+    var m = getFishModel(idx), ud = liveFish.userData;
+    if (ud.model !== m) {
+      if (ud.model) liveFish.remove(ud.model);
+      liveFish.add(m);
+      ud.model = m;
+    }
+    m.rotation.set(0, 0, 0);
+    ud.body = m.userData.body;
+    ud.base = m.userData.base;
+    ud.fins = m.userData.fins;
+    ud.idx = idx;
     liveFish.visible = true;
   }
 
   function swimFish(time, amp) {
     if (!liveFish || !liveFish.visible) return;
-    var mesh = liveFish.userData.mesh;
-    var geo = mesh.geometry;
-    var p = geo.attributes.position, base = liveFish.userData.base;
+    var ud = liveFish.userData, mesh = ud.body;
+    if (!mesh) return;
+    var geo = mesh.geometry, p = geo.attributes.position, base = ud.base;
     if (!base || base.length !== p.array.length) return;
     for (var i = 0; i < p.count; i++) {
       var bx = base[i * 3], bz = base[i * 3 + 2];
-      var k = bx + 0.5;
-      var ph = time * 7.4 - k * 5.4;
-      var off = Math.sin(ph) * amp * (0.02 + k * k * 1.35) * (liveFish.userData.flat ? 0.30 : 1.0);
+      var k = Math.max(0, (bx - P_X0) / (P_X1 - P_X0));
+      var ph = time * 7.4 - k * 5.2;
+      var off = Math.sin(ph) * amp * (0.015 + k * k * 1.55);
       p.array[i * 3 + 2] = bz + off;
-      p.array[i * 3] = bx - Math.abs(off) * 0.12 * k;
+      p.array[i * 3] = bx - Math.abs(off) * 0.10 * k;
     }
     p.needsUpdate = true;
-    // whole-body yaw counter-swing + gentle roll, so it swims instead of sliding
-    mesh.rotation.y = -Math.sin(time * 7.4 - 0.75) * amp * 0.75;
-    mesh.rotation.z = Math.sin(time * 3.7) * amp * 0.16;
+    for (var f = 0; f < ud.fins.length; f++) {
+      var fo = ud.fins[f], w = Math.sin(time * 7.4 - fo.lag);
+      fo.m.rotation.y = w * amp * fo.k;
+      fo.m.rotation.z = Math.sin(time * 7.4 - fo.lag + 0.9) * amp * fo.k2;
+    }
+    if (ud.model) {
+      ud.model.rotation.y = -Math.sin(time * 7.4 - 0.75) * amp * 0.42;
+      ud.model.rotation.z = Math.sin(time * 3.7) * amp * 0.14;
+    }
   }
 
   // ---------- shoal: fish silhouettes just under the surface ----------
@@ -1952,7 +2402,7 @@
     S.pendingIdx = pickSpecies();
     if (!liveFish) liveFish = buildLiveFish();
     setLiveFish(S.pendingIdx);
-    liveFish.scale.set(0.95, 0.95, 0.95);
+    liveFish.scale.set(1.02, 1.02, 1.02);
     ring.visible = true;
     setHint('اسحب دلوقتي!');
     splash(floatPos.x, 0.04, floatPos.z, 22, 0.75);
