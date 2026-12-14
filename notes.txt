@@ -1,0 +1,3 @@
+editor commit test
+line two
+line three
