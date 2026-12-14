@@ -2316,6 +2316,7 @@ function makeFins(W, L, finMat) {
   mesh.renderOrder = 5;
   return mesh;
 }
+let matRef = null, finRef = null;
 function makeFightFishSprite(sp) {
   const data = SPRITE_DATA[sp.id];
   if (!data) return null;
@@ -2323,6 +2324,44 @@ function makeFightFishSprite(sp) {
   const tex = new THREE.Texture(img);
   tex.anisotropy = 4;
   img.onload = () => { tex.needsUpdate = true; };
+  // the fighting fish keeps the species' own colour: sample the art through its matte
+  const speciesCol = new THREE.Color(0x6f8896);
+  if (data.col) {
+    const ic = new Image(), im = new Image();
+    let n = 0;
+    const ready = () => {
+      if (++n < 2) return;
+      try {
+        const S2 = 40, cv = document.createElement('canvas'); cv.width = cv.height = S2;
+        const cx = cv.getContext('2d');
+        cx.drawImage(ic, 0, 0, S2, S2);
+        const cd = cx.getImageData(0, 0, S2, S2).data;
+        cx.clearRect(0, 0, S2, S2); cx.drawImage(im, 0, 0, S2, S2);
+        const md = cx.getImageData(0, 0, S2, S2).data;
+        let r = 0, g = 0, b = 0, w = 0;
+        for (let i = 0; i < cd.length; i += 4) {
+          const a = md[i] / 255; if (a < 0.55) continue;
+          const lum = (cd[i] * 0.3 + cd[i + 1] * 0.59 + cd[i + 2] * 0.11) / 255;
+          const k = a * (0.35 + lum * 0.65);
+          r += cd[i] * k; g += cd[i + 1] * k; b += cd[i + 2] * k; w += k;
+        }
+        if (w > 0) speciesCol.setRGB(r / w / 255, g / w / 255, b / w / 255);
+        speciesCol.multiplyScalar(0.92);
+        if (matRef) matRef.material.uniforms.uColor.value.copy(speciesCol);
+        if (finRef) {
+          const ca = finRef.geometry.attributes.color, d = speciesCol.clone().multiplyScalar(0.45),
+                l = speciesCol.clone().lerp(new THREE.Color(0xbfe9f2), 0.55);
+          for (let i = 0; i < ca.count; i++) {
+            const k = i % 3 === 1 ? 1 : (i % 3 === 2 ? 0.35 : 0.0);
+            ca.setXYZ(i, d.r + (l.r - d.r) * k, d.g + (l.g - d.g) * k, d.b + (l.b - d.b) * k);
+          }
+          ca.needsUpdate = true;
+        }
+      } catch (e) {}
+    };
+    ic.onload = ready; im.onload = ready;
+    ic.src = data.col; im.src = data.msk;
+  }
   const ar = data.ar || 0.55;
   const L = Math.max(1.05, (sp.len || 1.2) * 1.30);   // body length in world units
   const W = L * ar;
@@ -2334,7 +2373,7 @@ function makeFightFishSprite(sp) {
       uTime: { value: 0 },
       uOpacity: { value: 0.8 },
       uVeil: { value: 0.45 },
-      uColor: { value: new THREE.Color(0x08252f) },
+      uColor: { value: new THREE.Color(0x6f8896) },
       uWater: { value: new THREE.Color(PAL.waterMid) }
     },
     vertexShader: `
@@ -2394,10 +2433,10 @@ function makeFightFishSprite(sp) {
 
         vec3 c = uColor * lit;
         // depth: tinted toward the water and its contrast eaten away
-        c = mix(c, uWater, 0.15 + uVeil * 0.17);
+        c = mix(c, uWater, 0.06 + uVeil * 0.11);
         c *= 0.84 + surf * 0.32;
         // a pale crest where a ripple passes over the back
-        c += uWater * 0.50 * smoothstep(0.74, 1.0, surf) * 0.30;
+        c += uWater * 0.40 * smoothstep(0.74, 1.0, surf) * 0.22;
         float alpha = a * uOpacity * (0.88 + surf * 0.12);
         gl_FragColor = vec4(c, alpha);
         #include <colorspace_fragment>
@@ -2406,7 +2445,10 @@ function makeFightFishSprite(sp) {
   const finMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true,
     opacity: 0.92, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
   const m = new THREE.Mesh(geo, mat);
-  m.add(makeFins(W, L, finMat));
+  matRef = m;
+  const fins = makeFins(W, L, finMat);
+  finRef = fins;
+  m.add(fins);
   m.rotation.order = 'YXZ';
   m.renderOrder = 6;
   m.frustumCulled = false;
@@ -2761,7 +2803,7 @@ function fightUpdate(dt) {
   // the fish itself, under the surface: the player has to see where it is
   if (G.fightFish) {
     G.fishPhase += dt * (running ? 8.5 : 2.0);
-    const side = 0.66 + Math.sin(G.fishPhase) * (running ? 0.34 : 0.16) * (0.35 + G.runLoad);
+    const side = 0.86 + Math.sin(G.fishPhase) * (running ? 0.30 : 0.14) * (0.35 + G.runLoad);
     const ff = G.fightFish;
     ff.position.set(G.floatPos.x + side, running ? -0.28 : -0.44, G.floatPos.z - 1.15);
     ff.rotation.y = Math.cos(G.fishPhase) * (running ? 0.75 : 0.26);
