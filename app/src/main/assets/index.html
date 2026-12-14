@@ -2266,14 +2266,28 @@
   }
 
   // ---------- sound ----------
-  var AC = null, MG = null;
+  var AC = null, MG = null, MUTE = false;
+  try { MUTE = localStorage.getItem('fish_mute') === '1'; } catch (e) {}
+  function setMute(m) {
+    MUTE = !!m;
+    try { localStorage.setItem('fish_mute', MUTE ? '1' : '0'); } catch (e) {}
+    if (AC && MG) { try { var t = AC.currentTime; MG.gain.cancelScheduledValues(t); MG.gain.setTargetAtTime(MUTE ? 0 : 0.5, t, 0.02); } catch (e) {} }
+    var b = document.getElementById('muteBtn');
+    if (b) {
+      b.style.opacity = MUTE ? '.55' : '1';
+      var wv = b.querySelectorAll('.wv'), sl = b.querySelector('.sl');
+      for (var i = 0; i < wv.length; i++) wv[i].style.display = MUTE ? 'none' : '';
+      if (sl) sl.style.display = MUTE ? '' : 'none';
+      b.setAttribute('aria-label', MUTE ? 'تشغيل الصوت' : 'كتم الصوت');
+    }
+  }
   function audioInit() {
     if (AC) { if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} } return; }
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       AC = new Ctx();
-      MG = AC.createGain(); MG.gain.value = 0.5; MG.connect(AC.destination);
+      MG = AC.createGain(); MG.gain.value = MUTE ? 0 : 0.5; MG.connect(AC.destination);
     } catch (e) { AC = null; }
   }
   function noiseBuf(dur) {
@@ -2409,6 +2423,74 @@
       o.start(st); o.stop(st + 0.55);
     }
   }
+
+
+  function sfxClick() {
+    if (!AC || MUTE) return;
+    var t0 = AC.currentTime;
+    var o = AC.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(780, t0); o.frequency.exponentialRampToValueAtTime(430, t0 + 0.045);
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+    o.connect(g); g.connect(MG); o.start(t0); o.stop(t0 + 0.09);
+  }
+  function sfxCoin() {
+    if (!AC || MUTE) return;
+    var t0 = AC.currentTime, ns = [1180, 1720];
+    for (var i = 0; i < 2; i++) {
+      var st = t0 + i * 0.055;
+      var o = AC.createOscillator(); o.type = 'square'; o.frequency.value = ns[i];
+      var lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400;
+      var g = AC.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.04, st + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.13);
+      o.connect(lp); lp.connect(g); g.connect(MG); o.start(st); o.stop(st + 0.16);
+    }
+  }
+  function sfxBite() {
+    if (!AC || MUTE) return;
+    var t0 = AC.currentTime;
+    for (var i = 0; i < 2; i++) {
+      var st = t0 + i * 0.085;
+      var o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = i ? 1560 : 1040;
+      var g = AC.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.07, st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.075);
+      o.connect(g); g.connect(MG); o.start(st); o.stop(st + 0.09);
+    }
+  }
+  (function mountMute() {
+    var hud = document.getElementById('hud');
+    if (!hud || document.getElementById('muteBtn')) return;
+    var b = document.createElement('button');
+    b.id = 'muteBtn'; b.type = 'button'; b.setAttribute('aria-label', 'كتم الصوت');
+    b.style.cssText = 'position:absolute;top:calc(env(safe-area-inset-top) + 152px);left:16px;pointer-events:auto;' +
+      'display:flex;align-items:center;gap:7px;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.28);' +
+      'background:rgba(6,20,26,.55);color:#fff;font-size:13px;font-weight:700;font-family:inherit;z-index:3';
+    b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 16px"><path d="M4 9.4h3.4L12 5.4v13.2l-4.6-4H4z"/>' +
+      '<path class="wv" d="M15.4 8.9c1.5 1.5 1.5 4.7 0 6.2"/><path class="wv" d="M18 6.5c2.6 2.6 2.6 8.4 0 11"/>' +
+      '<path class="sl" d="M4.5 19.5L19.5 4.5" style="display:none"/></svg><span>الصوت</span>';
+    hud.appendChild(b);
+    b.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      audioInit();
+      setMute(!MUTE);
+      if (!MUTE) sfxClick();
+    });
+    setMute(MUTE);
+  })();
+  document.addEventListener('pointerdown', function (ev) {
+    var t = ev.target;
+    while (t && t !== document.body) {
+      if (t.tagName === 'BUTTON') { audioInit(); if (!MUTE) sfxClick(); break; }
+      t = t.parentNode;
+    }
+  }, true);
 
   // ---------- caught fish display ----------
   var fishSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false }));
@@ -3050,7 +3132,7 @@
     setHint('اسحب دلوقتي!');
     splash(floatPos.x, 0.04, floatPos.z, 22, 0.75);
     ripple(floatPos.x, floatPos.z, 0.9);
-    sfxSplash(0.7);
+    sfxSplash(0.7); sfxBite();
     if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) {} }
   }
 
@@ -3133,7 +3215,7 @@
     floatMesh.visible = false;
     if (win) {
       caught++;
-      GEAR.addCoins(Math.round(currentFish.w * 12));
+      GEAR.addCoins(Math.round(currentFish.w * 12)); sfxCoin();
       if (currentFish.w > best) best = currentFish.w;
       logFish(currentFish.idx, currentFish.w);
       var _up = addXp(Math.round(8 + currentFish.w * 7));
