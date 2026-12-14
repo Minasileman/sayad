@@ -49,6 +49,13 @@ class MainActivity : Activity() {
     private val probeRows = LinkedHashMap<String, String>()
     @Volatile
     private var lastAssetMiss: String? = null
+    private val installStamp: Long by lazy {
+        try {
+            packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+        } catch (t: Throwable) {
+            0L
+        }
+    }
     private var probePanel: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -504,6 +511,22 @@ class MainActivity : Activity() {
         headers["Content-Type"] = mime
         headers["Accept-Ranges"] = "bytes"
         headers["Cache-Control"] = "no-cache"
+        val etag = "\"" + total.toString(16) + "-" + installStamp.toString(16) + "\""
+        headers["ETag"] = etag
+        val askedForRange = !request.requestHeaders?.entries?.firstOrNull {
+            it.key.equals("Range", true)
+        }?.value.isNullOrBlank()
+        val ifNoneMatch = request.requestHeaders?.entries?.firstOrNull {
+            it.key.equals("If-None-Match", true)
+        }?.value
+        if (!askedForRange && ifNoneMatch != null && ifNoneMatch.trim() == etag) {
+            try {
+                stream.close()
+            } catch (t: Throwable) {
+            }
+            return WebResourceResponse(mime, null, 304, "Not Modified", headers,
+                ByteArrayInputStream(ByteArray(0)))
+        }
 
         var start = 0L
         var end = total - 1
@@ -738,14 +761,29 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val BUILD_TAG = "1.23.0"
+        const val BUILD_TAG = "1.23.1"
         const val VIRTUAL_HOST = "appassets.androidplatform.net"
         const val VIRTUAL_ORIGIN = "https://appassets.androidplatform.net"
         val RANGE: Regex = Regex("bytes=(\\d*)-(\\d*)")
-        val PROBE_GROUPS = arrayOf("index.html", "tex/", "models/", "audio/", "range 206")
+        val PROBE_GROUPS = arrayOf("index.html", "tex/", "models/", "audio/", "range 206",
+            "glb cold", "glb warm", "webp cold", "webp warm")
         val PROBE_JS: String = """
             (function () {
               function send(g, ok, d) { try { SayadProbe.report(g, ok, d); } catch (e) {} }
+              function one(path, key, mode) {
+                var t0 = performance.now();
+                return fetch(path, { cache: mode }).then(function (r) {
+                  if (!r.ok) throw new Error("HTTP " + r.status);
+                  return r.arrayBuffer().then(function (b) {
+                    return { ms: Math.round(performance.now() - t0),
+                             kb: Math.round(b.byteLength / 1024), status: r.status };
+                  });
+                }).then(function (o) {
+                  send(key, true, o.ms + " ms · " + o.kb + " KB · HTTP " + o.status);
+                }).catch(function (e) {
+                  send(key, false, String((e && e.message) || e));
+                });
+              }
               var items = [["index.html", "index.html"], ["tex/", "tex/probe.json"],
                            ["models/", "models/placeholder.txt"], ["audio/", "audio/placeholder.txt"]];
               for (var i = 0; i < items.length; i++) {
@@ -769,6 +807,12 @@ class MainActivity : Activity() {
                 }).catch(function (e) {
                   send("range 206", false, String((e && e.message) || e));
                 });
+              one("models/probe_1mb.glb", "glb cold", "reload").then(function () {
+                return one("models/probe_1mb.glb", "glb warm", "default");
+              });
+              one("tex/probe_1mb.webp", "webp cold", "reload").then(function () {
+                return one("tex/probe_1mb.webp", "webp warm", "default");
+              });
             })();
         """.trimIndent()
         val BACKGROUND: Int = Color.parseColor("#0B1A22")

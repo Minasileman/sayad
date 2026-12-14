@@ -11,8 +11,8 @@ android {
         applicationId = "com.mina.sayad"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12300
-        versionName = "1.23.0"
+        versionCode = 12301
+        versionName = "1.23.1"
     }
 
     // One stable key for every build, so a new APK installs over the old one
@@ -40,7 +40,7 @@ android {
     androidResources {
         // Keep media and models stored, not deflated, so the interceptor can serve
         // byte ranges from a real file descriptor instead of buffering the file.
-        noCompress += listOf("mp3", "ogg", "wav", "m4a", "aac", "glb", "bin")
+        noCompress += listOf("mp3", "ogg", "wav", "m4a", "aac", "glb", "bin", "webp")
     }
 
     compileOptions {
