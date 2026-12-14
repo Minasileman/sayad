@@ -492,12 +492,12 @@
         g.bezierCurveTo(i * w + w * 0.35, y0 + (Math.random() - 0.5) * 9, i * w + w * 0.7, y0 + (Math.random() - 0.5) * 9, i * w + w, y0 + (Math.random() - 0.5) * 6);
         g.stroke();
       }
-      g.fillStyle = 'rgba(28,18,8,0.55)';
-      g.fillRect(i * w, 0, 1.6, 512);
+      g.fillStyle = 'rgba(16,9,3,0.85)';
+      g.fillRect(i * w, 0, 2.4, 512);
     }
     var tex = new THREE.CanvasTexture(cv);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(0.42, 0.42);
+    tex.repeat.set(1.7, 1.7);
     tex.anisotropy = 4;
     return tex;
   }
@@ -565,10 +565,7 @@
   cleat2.position.set(0, 0.075, -1.52);
   boatFg.add(cleat2);
 
-  var rope = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.024, 8, 20), new THREE.MeshPhongMaterial({ color: 0x4a4335, shininess: 4 }));
-  rope.rotation.x = -Math.PI / 2;
-  rope.position.set(-0.30, 0.035, -1.20);
-  boatFg.add(rope);
+
 
   // ---------- fish breaking the surface during the fight ----------
   var liveFish = null;

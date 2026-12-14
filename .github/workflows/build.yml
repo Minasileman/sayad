@@ -44,24 +44,24 @@ jobs:
 
       - name: Rename and checksum APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk sayad-1.7.0.apk
-          ls -l sayad-1.7.0.apk
-          sha256sum sayad-1.7.0.apk | tee sayad-1.7.0.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk sayad-1.8.0.apk
+          ls -l sayad-1.8.0.apk
+          sha256sum sayad-1.8.0.apk | tee sayad-1.8.0.apk.sha256
 
       - name: Upload APK as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sayad-1.7.0-apk
-          path: sayad-1.7.0.apk
+          name: sayad-1.8.0-apk
+          path: sayad-1.8.0.apk
 
       - name: Publish release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: صياد v1.7.0
+          tag_name: v1.8.0
+          name: صياد v1.8.0
           body: |
-            إصلاحين: (1) المركب بقى ثابت على سطح المية والكاميرا بتنزل نص متر بس وقت العضّة بدل ما تنزل تحت الماية؛ (2) جلد السمكة بقى بياخد ألوان صورة النوع نفسه بدل اللون الباهت.
+            خشب المركب بقى باين عليه ألواح حقيقية بدل اللون السادة، وشيلنا الحلقة اللي كانت شبه عجلة في المقدمة.
 
             التطبيق بيفتح على اللعبة على طول. لو حصلت مشكلة في التشغيل، بيعرض شاشة فيها السبب والتفاصيل بدل ما يقفل.
-          files: sayad-1.7.0.apk
+          files: sayad-1.8.0.apk
           fail_on_unmatched_files: true
