@@ -201,14 +201,14 @@
       'void main(){',
       '  vec3 d = normalize(vP);',
       '  float h = d.y;',
-      '  vec3 c = mix(uBot, uMid, smoothstep(-0.06, 0.30, h));',
-      '  c = mix(c, uTop, smoothstep(0.26, 0.90, h));',
+      '  vec3 c = mix(uBot, uMid, smoothstep(-0.10, 0.22, h));',
+      '  c = mix(c, uTop, smoothstep(0.20, 0.86, h));',
       '  if (h > 0.005) {',
       '    vec2 uv = d.xz / max(h + 0.13, 0.15);',
       '    float f = fbm(uv * 0.72 + vec2(uTime * 0.0075, uTime * 0.0035));',
       '    float f2 = fbm(uv * 1.85 - vec2(uTime * 0.011, 0.0));',
-      '    float cov = smoothstep(0.46, 0.82, f * 0.78 + f2 * 0.34);',
-      '    cov *= smoothstep(0.015, 0.20, h);',
+      '    float cov = smoothstep(0.34, 0.72, f * 0.80 + f2 * 0.36);',
+      '    cov *= smoothstep(0.010, 0.16, h);',
       '    vec3 cl = mix(vec3(0.66,0.71,0.78), vec3(1.0,0.99,0.96), smoothstep(0.52,0.94,f));',
       '    cl = mix(cl, cl * vec3(0.26,0.31,0.42), uNight);',
       '    c = mix(c, cl, cov * 0.93);',
@@ -229,31 +229,48 @@
 
   // ---------- distant mountain ridges (silhouettes) ----------
   function ridge(z, color, baseY, height, seed, opacity) {
-    var W = 1600, N = 120;
-    var pts = [];
-    pts.push(new THREE.Vector2(-W / 2, -80));
+    var W = 1800, N = 150;
+    var top = [];
     for (var i = 0; i <= N; i++) {
       var t = i / N;
+      var jag = 1 + Math.sin(t * 43.7 + seed * 5.1) * 0.055 + Math.sin(t * 97.3 + seed * 2.7) * 0.022;
       var y = baseY + height * (0.45 + 0.55 * Math.sin(t * 9.3 + seed)) *
               (0.55 + 0.45 * Math.sin(t * 21.0 + seed * 1.7)) *
-              (0.62 + 0.38 * Math.sin(t * 3.4 + seed * 0.6));
-      pts.push(new THREE.Vector2(-W / 2 + t * W, Math.max(baseY + 1, y)));
+              (0.62 + 0.38 * Math.sin(t * 3.4 + seed * 0.6)) * jag;
+      top.push([-W / 2 + t * W, Math.max(baseY + 0.6, y)]);
     }
-    pts.push(new THREE.Vector2(W / 2, -80));
-    var shape = new THREE.Shape(pts);
-    var mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: color, transparent: opacity < 1, opacity: opacity, depthWrite: false }));
+    var pos = [], col = [], idx = [];
+    var cTop = new THREE.Color(color);
+    var cBot = new THREE.Color(color).lerp(new THREE.Color(0xdce6ec), 0.35);
+    for (var j = 0; j <= N; j++) {
+      pos.push(top[j][0], top[j][1], 0, top[j][0], -80, 0);
+      col.push(cTop.r, cTop.g, cTop.b, cBot.r, cBot.g, cBot.b);
+    }
+    for (var k = 0; k < N; k++) {
+      var a = k * 2, b = (k + 1) * 2;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+    var rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    rg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    rg.setIndex(idx);
+    var mesh = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: opacity < 1, opacity: opacity, depthWrite: false, side: THREE.DoubleSide }));
     mesh.position.set(0, 0, z);
     return mesh;
   }
-  scene.add(ridge(-560, 0x9fb4c2, 2, 34, 1.7, 0.55));
-  scene.add(ridge(-430, 0x7d95a2, 1, 30, 4.2, 0.80));
-  scene.add(ridge(-330, 0x5f7a72, 0, 22, 8.9, 1.0));
+  scene.add(ridge(-150, 0x2f3a20, 0.5, 10.0, 3.3, 1.0));
+  scene.add(ridge(-185, 0x3d4a2b, 0.4, 17.0, 7.1, 1.0));
+  scene.add(ridge(-235, 0x5d6f6b, 0.3, 26.0, 1.7, 1.0));
+  scene.add(ridge(-280, 0x71848f, 0.2, 38.0, 4.2, 1.0));
+  scene.add(ridge(-330, 0x8fa2ae, 0.0, 50.0, 8.9, 1.0));
 
   // ---------- shore ----------
-  var shore = new THREE.Mesh(new THREE.BoxGeometry(900, 3, 26), new THREE.MeshLambertMaterial({ color: 0x8f8d72 }));
+  var shoreMat = new THREE.MeshLambertMaterial({ color: 0x6b7350 });
+  var shore = new THREE.Mesh(new THREE.BoxGeometry(900, 3, 26), shoreMat);
   shore.position.set(0, 0.35, -172);
   scene.add(shore);
-  var bank = new THREE.Mesh(new THREE.BoxGeometry(900, 5, 60), new THREE.MeshLambertMaterial({ color: 0x6f7a52 }));
+  var bankMat = new THREE.MeshLambertMaterial({ color: 0x59643f });
+  var bank = new THREE.Mesh(new THREE.BoxGeometry(900, 5, 60), bankMat);
   bank.position.set(0, 0.1, -205);
   scene.add(bank);
 
@@ -417,13 +434,58 @@
     for (var key in SCENE_SETS) { SCENE_SETS[key].visible = false; scene.add(SCENE_SETS[key]); }
   })();
 
-    var rockMat = new THREE.MeshLambertMaterial({ color: 0x7b7d76, flatShading: true });
+  // weathered shoreline rock: irregular silhouette, big planes, per-face tone,
+  // dark wet band at the waterline, soft contact shadow on the water
+  var rockMat = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 14, specular: 0x40453f });
+  var rockShadowTex = (function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var g2 = cv.getContext('2d');
+    var grd = g2.createRadialGradient(64, 64, 3, 64, 64, 62);
+    grd.addColorStop(0, 'rgba(0,0,0,0.60)');
+    grd.addColorStop(0.5, 'rgba(0,0,0,0.30)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g2.fillStyle = grd; g2.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(cv);
+  })();
+  function makeRock(rad, seed) {
+    var g = new THREE.IcosahedronGeometry(rad, 1);
+    var pa = g.attributes.position, v = new THREE.Vector3();
+    for (var i = 0; i < pa.count; i++) {
+      v.fromBufferAttribute(pa, i);
+      var s1 = Math.sin(v.x * 2.3 / rad + seed) * Math.cos(v.z * 2.9 / rad + seed * 1.7);
+      var s2 = Math.sin(v.y * 3.7 / rad + seed * 2.1);
+      v.multiplyScalar(1 + s1 * 0.34 + s2 * 0.17);
+      v.y *= 0.66;
+      pa.setXYZ(i, v.x, v.y, v.z);
+    }
+    var ng = g.toNonIndexed();
+    ng.computeVertexNormals();
+    var np = ng.attributes.position, cols = [];
+    var cA = new THREE.Color(0x83857b), cB = new THREE.Color(0x565b54), cWet = new THREE.Color(0x24322e);
+    for (var f = 0; f < np.count; f += 3) {
+      var cy = (np.getY(f) + np.getY(f + 1) + np.getY(f + 2)) / 3;
+      var tone = 0.80 + 0.34 * Math.abs(Math.sin(f * 0.37 + seed));
+      var c = cA.clone().lerp(cB, Math.abs(Math.sin(f * 0.71 + seed * 1.3))).multiplyScalar(tone);
+      if (cy < 0.10) c.lerp(cWet, 0.72);
+      for (var k = 0; k < 3; k++) cols.push(c.r, c.g, c.b);
+    }
+    ng.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    return ng;
+  }
+  function rockShadow(rad, x, z) {
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(rad * 3.4, rad * 2.8),
+      new THREE.MeshBasicMaterial({ map: rockShadowTex, transparent: true, depthWrite: false, opacity: 0.8 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.05, z);
+    return m;
+  }
   for (var ri = 0; ri < 26; ri++) {
-    var rk = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + Math.random() * 1.3, 0), rockMat);
-    rk.position.set(-120 + Math.random() * 240, 0.2 + Math.random() * 0.5, -168 - Math.random() * 6);
-    rk.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-    rk.scale.y = 0.6 + Math.random() * 0.5;
+    var rr0 = 0.5 + Math.random() * 1.3, sd0 = ri * 3.7 + 1.1;
+    var rk = new THREE.Mesh(makeRock(rr0, sd0), rockMat);
+    rk.position.set(-120 + Math.random() * 240, 0.20 + Math.random() * 0.45, -168 - Math.random() * 6);
+    rk.rotation.set(0, Math.random() * 6.283, 0);
     scene.add(rk);
+    scene.add(rockShadow(rr0, rk.position.x, rk.position.z));
   }
 
   var freshReeds = new THREE.Group(); scene.add(freshReeds);
@@ -685,6 +747,11 @@
     _todDim = Math.pow(Math.max(0.10, Math.min(1.0, p.dirI / 1.25)), 1.6);
     if (typeof bedMat !== 'undefined' && bedMat) bedMat.uniforms.uAmb.value = _todDim * (1.0 + 0.55 * NIGHT);
     if (skyMat && skyMat.uniforms.uNight) skyMat.uniforms.uNight.value = NIGHT;
+    if (typeof shoreMat !== 'undefined') {
+      var dimK = 1.0 - 0.74 * NIGHT;
+      shoreMat.color.setHex(0x6b7350).multiplyScalar(dimK);
+      bankMat.color.setHex(0x59643f).multiplyScalar(dimK);
+    }
     if (typeof lanternLight !== 'undefined' && lanternLight) lanternLight.intensity = 0.85 * NIGHT;
     if (typeof lanternGlow !== 'undefined' && lanternGlow) lanternGlow.material.opacity = 0.70 * NIGHT;
     if (typeof line !== 'undefined' && line) line.material.opacity = 0.72 + 0.26 * NIGHT;
@@ -800,7 +867,7 @@
   // line guides along the underside of the blank
   function addGuide(f, r) {
     var idx = Math.min(ROD_N - 1, Math.floor(f * ROD_N));
-    var ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0026, 6, 14), matGuide);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0038, 6, 14), matGuide);
     ring.rotation.y = Math.PI / 2;
     ring.position.set(0, (f * ROD_N - idx) * segLen, r + 0.006);
     rodNodes[idx].add(ring);
@@ -831,10 +898,20 @@
   rBody.position.set(0, -0.040, 0.058);
   reel.add(rBody);
 
-  var rPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.010, 18), matMetal);
+  var rPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.010, 18), matDark);
   rPlate.rotation.x = Math.PI / 2;
   rPlate.position.set(0, -0.040, 0.100);
   reel.add(rPlate);
+  var dragKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.016, 12), matMetal);
+  dragKnob.rotation.x = Math.PI / 2;
+  dragKnob.position.set(0, -0.040, 0.110);
+  reel.add(dragKnob);
+  for (var dk = 0; dk < 10; dk++) {
+    var kn = new THREE.Mesh(new THREE.BoxGeometry(0.0022, 0.028, 0.003), matDark);
+    kn.rotation.z = dk * Math.PI / 5;
+    kn.position.set(0, -0.040, 0.112);
+    reel.add(kn);
+  }
 
   var rotorGrp = new THREE.Group();
   rotorGrp.position.set(0, -0.040, 0.058);
@@ -869,7 +946,7 @@
   hKnob.position.set(0, 0.052, 0);
   handle.add(hKnob);
 
-  reel.scale.setScalar(1.72);
+  reel.scale.setScalar(1.38);
   reel.position.set(0, 0.392, 0.040);
   rod.position.set(0.300, -0.690, -1.36);
   rod.rotation.set(-0.085, 0.02, 0.180);
@@ -2302,12 +2379,53 @@
   var freshDecor = new THREE.Group(); scene.add(freshDecor);
   var seaDecor = new THREE.Group(); scene.add(seaDecor);
   (function () {
-    var logMat = new THREE.MeshPhongMaterial({ color: 0x3b2a18, shininess: 6, specular: 0x1a1208 });
-    var lg = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 9), logMat);
-    lg.rotation.set(Math.PI / 2, 0, 0.42);
+    var barkCv = document.createElement('canvas'); barkCv.width = 256; barkCv.height = 256;
+    var bg = barkCv.getContext('2d');
+    bg.fillStyle = '#4a3a28'; bg.fillRect(0, 0, 256, 256);
+    for (var bi = 0; bi < 260; bi++) {
+      var bx = Math.random() * 256, bw = 1 + Math.random() * 5, t2 = Math.random();
+      bg.fillStyle = 'rgba(' + Math.floor(58 + t2 * 76) + ',' + Math.floor(42 + t2 * 50) + ',' + Math.floor(26 + t2 * 30) + ',' + (0.22 + Math.random() * 0.5) + ')';
+      bg.fillRect(bx, 0, bw, 256);
+    }
+    for (var bi2 = 0; bi2 < 120; bi2++) {
+      bg.fillStyle = 'rgba(22,15,9,' + (0.22 + Math.random() * 0.45) + ')';
+      bg.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 5 + Math.random() * 42);
+    }
+    var barkTex = new THREE.CanvasTexture(barkCv);
+    barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
+    barkTex.repeat.set(2.6, 1.3);
+    var logMat = new THREE.MeshPhongMaterial({ color: 0xb8a894, map: barkTex, shininess: 6, specular: 0x1a1208, vertexColors: true });
+    var logGeo = new THREE.CylinderGeometry(0.28, 0.34, 6.2, 14);
+    logGeo.rotateX(Math.PI / 2);
+    logGeo.rotateZ(0.42);
+    var lpa = logGeo.attributes.position, lcol = [];
+    var cLog = new THREE.Color(0xffffff), cWet = new THREE.Color(0x4e5a4c);
+    for (var li = 0; li < lpa.count; li++) {
+      var wy = lpa.getY(li) + 0.13;
+      var t3 = wy < 0.16 ? 0.0 : (wy < 0.26 ? (wy - 0.16) / 0.10 : 1.0);
+      var cl = cLog.clone().lerp(cWet, 1 - t3);
+      lcol.push(cl.r, cl.g, cl.b);
+    }
+    logGeo.setAttribute('color', new THREE.Float32BufferAttribute(lcol, 3));
+    var lg = new THREE.Mesh(logGeo, logMat);
     lg.position.set(SPOTS[0].x, 0.13, SPOTS[0].z);
     freshDecor.add(lg);
-    var br = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 2.4, 7), logMat);
+    var cutMat = new THREE.MeshLambertMaterial({ color: 0xa78a5c });
+    var endA = new THREE.Mesh(new THREE.CircleGeometry(0.278, 14), cutMat);
+    endA.rotation.y = Math.PI;
+    endA.position.set(SPOTS[0].x, 0.13, SPOTS[0].z - 3.09);
+    freshDecor.add(endA);
+    var endB = new THREE.Mesh(new THREE.CircleGeometry(0.336, 14), cutMat);
+    endB.position.set(SPOTS[0].x, 0.13, SPOTS[0].z + 3.09);
+    freshDecor.add(endB);
+    for (var sp = 0; sp < 7; sp++) {
+      var spl = new THREE.Mesh(new THREE.ConeGeometry(0.028 + Math.random() * 0.03, 0.30 + Math.random() * 0.55, 5), logMat);
+      spl.position.set(SPOTS[0].x + (Math.random() - 0.5) * 0.34, 0.13 + (Math.random() - 0.5) * 0.34, SPOTS[0].z - 3.15);
+      spl.rotation.set(-Math.PI / 2 + (Math.random() - 0.5) * 0.8, 0, (Math.random() - 0.5) * 0.8);
+      freshDecor.add(spl);
+    }
+    var brMat = new THREE.MeshPhongMaterial({ color: 0x8a7355, map: barkTex, shininess: 8, specular: 0x241b10 });
+    var br = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 2.4, 8), brMat);
     br.rotation.set(0.4, 0, 1.1);
     br.position.set(SPOTS[0].x + 1.6, 0.22, SPOTS[0].z - 1.2);
     freshDecor.add(br);
@@ -2321,14 +2439,14 @@
       freshDecor.add(pad);
     }
 
-    var rockMat2 = new THREE.MeshPhongMaterial({ color: 0x6d6f68, shininess: 8, specular: 0x2a2c28, flatShading: true });
-    for (var rk = 0; rk < 6; rk++) {
-      var a2 = Math.random() * Math.PI * 2, rr2 = Math.random() * 3.2;
-      var r2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + Math.random() * 0.7, 0), rockMat2);
-      r2.position.set(SPOTS[2].x + Math.cos(a2) * rr2, 0.24 + Math.random() * 0.22, SPOTS[2].z + Math.sin(a2) * rr2);
-      r2.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      r2.scale.y = 0.55 + Math.random() * 0.4;
+    for (var rk = 0; rk < 8; rk++) {
+      var a2 = Math.random() * Math.PI * 2, rr2 = Math.random() * 3.4;
+      var rrad = 0.55 + Math.random() * 0.75;
+      var r2 = new THREE.Mesh(makeRock(rrad, rk * 5.3 + 2.1), rockMat);
+      r2.position.set(SPOTS[2].x + Math.cos(a2) * rr2, 0.22 + Math.random() * 0.20, SPOTS[2].z + Math.sin(a2) * rr2);
+      r2.rotation.set(0, Math.random() * 6.283, 0);
       scene.add(r2);
+      scene.add(rockShadow(rrad, r2.position.x, r2.position.z));
     }
   })();
   function spotAt(x, z) {
@@ -2416,8 +2534,8 @@
     var d = GEAR.rod();
     if (!d || !rod) return;
     rod.scale.y = d.len / 3.6;
-    matBlank.color.setHex(d.col || 0x141a1d);
-    matReelBody.color.setHex(d.rc || 0x22262b);
+    matBlank.color.setHex(d.col || 0x141a1d).multiplyScalar(0.40);
+    matReelBody.color.setHex(d.rc || 0x22262b).multiplyScalar(0.52);
     matCork.color.setHex(d.hc || 0xb08a5e);
     matCorkD.color.setHex(d.hc ? Math.max(0, d.hc - 0x101010) : 0x8a6a44);
   }
