@@ -3101,7 +3101,7 @@
   function saveLog() { try { localStorage.setItem('fish_log', JSON.stringify(FLOG)); } catch (e) {} }
   function logFish(idx, w) {
     var e = FLOG[idx] || { n: 0, b: 0 };
-    e.n++; if (w > e.b) e.b = w;
+    e.n++; if (w > e.b) e.b = w; e.l = CUR_LOC;
     FLOG[idx] = e; saveLog();
   }
   function openAlbum() {
@@ -3636,6 +3636,337 @@
     speciesIndex: function (n) { for (var i = 0; i < SPECIES.length; i++) if (SPECIES[i].n === n) return i; return 0; },
     depth: fishDepth
   };
+
+  /* ================= NEW SCREENS (v1.20.0) ================= */
+  (function () {
+    var css = [
+      '#shopBody,#albumBody{padding:2px 14px 36px}',
+      '#mapBody{display:flex;flex-direction:column;overflow:hidden;padding:2px 14px 0}',
+      '#mapCard{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:8px 14px calc(12px + env(safe-area-inset-bottom));',
+      '  background:linear-gradient(180deg,rgba(4,12,16,0),rgba(4,12,16,.92) 34%,rgba(4,12,16,.99))}',
+      '#mapBody .mapCard{margin-top:0}',
+      '.scrHead{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;',
+      '  gap:8px;padding:8px 0 10px;background:linear-gradient(180deg,rgba(4,12,16,.99),rgba(4,12,16,.86) 70%,rgba(4,12,16,0))}',
+      '.money{display:flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;',
+      '  background:linear-gradient(180deg,rgba(255,212,94,.20),rgba(255,212,94,.07));border:1px solid rgba(255,212,94,.45)}',
+      '.money b{font-size:15px;font-weight:800;color:#ffd45e}',
+      '.money span{font-size:11px;opacity:.7}',
+      '.money svg{width:15px;height:15px}',
+      '.secTtl{display:flex;align-items:center;gap:7px;font-size:11.5px;opacity:.62;font-weight:800;',
+      '  margin:14px 2px 8px;letter-spacing:.2px}',
+      '.secTtl i{width:3px;height:12px;border-radius:2px;background:#5be08a;display:block}',
+      '.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}',
+      '.gcard{display:flex;flex-direction:column;gap:5px;padding:10px 10px 9px;border-radius:16px;min-width:0;',
+      '  background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.09)}',
+      '.gcard.on{border-color:rgba(91,224,138,.85);background:linear-gradient(180deg,rgba(91,224,138,.22),rgba(91,224,138,.06))}',
+      '.gcard.no{opacity:.46}',
+      '.gcard .pic{height:50px;display:flex;align-items:center;justify-content:center}',
+      '.gcard .pic svg{width:50px;height:50px;display:block}',
+      '.gcard .nm{font-size:12.5px;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.gcard .ef{font-size:10px;opacity:.6;line-height:1.4;height:28px;overflow:hidden}',
+      '.gcard .pr{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px}',
+      '.gcard button{border:0;border-radius:999px;font-size:11.5px;font-weight:800;padding:6px 11px;',
+      '  background:#5be08a;color:#052015;white-space:nowrap}',
+      '.gcard button.owned{background:rgba(255,255,255,.16);color:#e8f7ee}',
+      '.tag{font-size:10.5px;font-weight:800;padding:5px 10px;border-radius:999px;background:#5be08a;color:#052015}',
+      '.tag.own{background:rgba(255,255,255,.14);color:#cfe9d8}',
+      '.lvlTag{font-size:10px;opacity:.55}'
+    ].join('');
+    var st = document.createElement('style');
+    st.textContent = css;
+    document.head.appendChild(st);
+  })();
+
+  function coinSVG() {
+    return '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" fill="#ffd45e" stroke="#c79a22" stroke-width="1.4"/>' +
+      '<path d="M12 7.6v8.8M9.6 10.2c0-1.2 1.1-2 2.4-2s2.4.8 2.4 2-1.1 1.7-2.4 1.7-2.4.6-2.4 1.8 1.1 2 2.4 2 2.4-.8 2.4-2" stroke="#7a5a0c" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  }
+
+  function renderShop() {
+    if (!shopBody) return;
+    var L = locById(CUR_LOC);
+    var labels = { rod: 'السنارة', line: 'الخيط', bait: 'الطُعم' };
+    var html = '<div class="scrHead"><div class="money">' + coinSVG() + '<b>' + GEAR_S.coins + '</b><span>جنيه</span></div>' +
+      '<div style="font-size:11.5px;opacity:.6;font-weight:700">' + L.n + '</div></div>';
+    ['rod', 'line', 'bait'].forEach(function (k) {
+      var cards = '';
+      GEAR_DEFS[k].forEach(function (d) {
+        if (!availIn(k, d)) return;
+        var owned = GEAR.owns(k, d.id);
+        var on = GEAR_S.eq[k] === d.id;
+        var can = GEAR_S.coins >= d.cost;
+        var cls = 'gcard' + (on ? ' on' : (owned ? '' : (can ? '' : ' no')));
+        var right;
+        if (on) right = '<span class="tag">مُجهّز</span>';
+        else if (owned) right = '<button class="owned" data-k="' + k + '" data-id="' + d.id + '" data-act="eq">استخدم</button>';
+        else if (can) right = '<button data-k="' + k + '" data-id="' + d.id + '" data-act="buy">' + d.cost + '</button>';
+        else right = '<span class="lvlTag">ناقص ' + (d.cost - GEAR_S.coins) + '</span>';
+        cards += '<div class="' + cls + '">' +
+          '<div class="pic">' + gearIconSVG(k, d) + '</div>' +
+          '<div class="nm">' + d.n + '</div>' +
+          '<div class="ef">' + d.st + '</div>' +
+          '<div class="pr">' + right + (on || owned || can ? '' : '<span class="lvlTag">' + d.cost + '</span>') + '</div>' +
+          '</div>';
+      });
+      html += '<div class="secTtl"><i></i>' + labels[k] + '</div><div class="grid2">' + cards + '</div>';
+    });
+    shopBody.innerHTML = html;
+  }
+
+  function fishPicSVG(idx, sil) {
+    var LK = FISH_LOOK[idx] || FISH_LOOK[0];
+    var c = LK.c || ['#3a4a28', '#8b9663', '#e9e6d0', '#28321d', '#6a7c48'];
+    var d = LK.d || 0.16, tl = LK.tl || 'fork', pt = LK.pt || 'plain';
+    var hh = Math.max(6.5, Math.min(23, 21 * (d / 0.2)));
+    var cy = 30, nose = 20, tx = 74;
+    var gid = uid('fp'), cid = uid('fc');
+    var back = sil ? '#3d5560' : c[0], flank = sil ? '#2e4550' : c[1], belly = sil ? '#24373f' : c[2];
+    var pat = sil ? '#22333a' : c[3], fin = sil ? '#2b4049' : c[4];
+    var body = 'M' + nose + ' ' + cy +
+      ' C ' + (nose + 6) + ' ' + (cy - hh * 0.95) + ' ' + (nose + 26) + ' ' + (cy - hh * 1.06) + ' ' + (tx - 9) + ' ' + (cy - hh * 0.56) +
+      ' L ' + tx + ' ' + (cy - hh * 0.34) +
+      ' Q ' + (tx + 4) + ' ' + cy + ' ' + tx + ' ' + (cy + hh * 0.34) +
+      ' L ' + (tx - 9) + ' ' + (cy + hh * 0.56) +
+      ' C ' + (nose + 26) + ' ' + (cy + hh * 1.06) + ' ' + (nose + 6) + ' ' + (cy + hh * 0.95) + ' ' + nose + ' ' + cy + ' Z';
+    var tail;
+    if (tl === 'lunate') tail = 'M' + tx + ' ' + (cy - hh * 0.34) + ' L ' + (tx + 15) + ' ' + (cy - hh * 1.05) + ' L ' + (tx + 10) + ' ' + cy + ' L ' + (tx + 15) + ' ' + (cy + hh * 1.05) + ' L ' + tx + ' ' + (cy + hh * 0.34) + ' Z';
+    else if (tl === 'round') tail = 'M' + tx + ' ' + (cy - hh * 0.34) + ' Q ' + (tx + 16) + ' ' + (cy - hh * 0.55) + ' ' + (tx + 15) + ' ' + cy + ' Q ' + (tx + 16) + ' ' + (cy + hh * 0.55) + ' ' + tx + ' ' + (cy + hh * 0.34) + ' Z';
+    else if (tl === 'trunc') tail = 'M' + tx + ' ' + (cy - hh * 0.34) + ' L ' + (tx + 12) + ' ' + (cy - hh * 0.64) + ' L ' + (tx + 12) + ' ' + (cy + hh * 0.64) + ' L ' + tx + ' ' + (cy + hh * 0.34) + ' Z';
+    else if (tl === 'point') tail = 'M' + tx + ' ' + (cy - hh * 0.34) + ' L ' + (tx + 13) + ' ' + cy + ' L ' + tx + ' ' + (cy + hh * 0.34) + ' Z';
+    else tail = 'M' + tx + ' ' + (cy - hh * 0.34) + ' L ' + (tx + 14) + ' ' + (cy - hh * 0.82) + ' L ' + (tx + 9) + ' ' + cy + ' L ' + (tx + 14) + ' ' + (cy + hh * 0.82) + ' L ' + tx + ' ' + (cy + hh * 0.34) + ' Z';
+    var dors = 'M' + (nose + 14) + ' ' + (cy - hh * 0.78) + ' L ' + (nose + 24) + ' ' + (cy - hh * 1.42) + ' L ' + (nose + 38) + ' ' + (cy - hh * 0.9) + ' Z';
+    var anal = 'M' + (nose + 16) + ' ' + (cy + hh * 0.8) + ' L ' + (nose + 24) + ' ' + (cy + hh * 1.32) + ' L ' + (nose + 36) + ' ' + (cy + hh * 0.88) + ' Z';
+    var patt = '';
+    if (!sil) {
+      if (pt === 'bars' || pt === 'vbars') {
+        for (var b = 0; b < 5; b++) patt += '<rect x="' + (nose + 8 + b * 9) + '" y="' + (cy - hh) + '" width="4.5" height="' + (hh * 2) + '" fill="' + pat + '" opacity=".55"/>';
+      } else if (pt === 'spots') {
+        for (var s = 0; s < 7; s++) patt += '<circle cx="' + (nose + 10 + (s % 4) * 10) + '" cy="' + (cy - hh * 0.3 + (s % 3) * hh * 0.4) + '" r="1.7" fill="' + pat + '" opacity=".6"/>';
+      } else if (pt === 'hlines') {
+        for (var l = 0; l < 3; l++) patt += '<path d="M' + (nose + 4) + ' ' + (cy - hh * 0.4 + l * hh * 0.4) + ' L ' + (tx - 4) + ' ' + (cy - hh * 0.3 + l * hh * 0.4) + '" stroke="' + pat + '" stroke-width="1.4" opacity=".5"/>';
+      } else if (pt === 'mottle') {
+        for (var m2 = 0; m2 < 6; m2++) patt += '<ellipse cx="' + (nose + 12 + (m2 % 3) * 14) + '" cy="' + (cy - hh * 0.45 + Math.floor(m2 / 3) * hh * 0.8) + '" rx="5" ry="3" fill="' + pat + '" opacity=".45"/>';
+      } else if (pt === 'net') {
+        for (var n2 = 0; n2 < 4; n2++) patt += '<path d="M' + (nose + 8 + n2 * 11) + ' ' + (cy - hh) + ' L ' + (nose + 2 + n2 * 11) + ' ' + (cy + hh) + '" stroke="' + pat + '" stroke-width="1" opacity=".35"/>';
+      } else if (pt === 'gold') {
+        patt += '<path d="M' + (nose + 6) + ' ' + cy + ' L ' + (tx - 2) + ' ' + (cy - hh * 0.1) + '" stroke="' + pat + '" stroke-width="2.4" opacity=".5"/>';
+      } else if (pt === 'blotch') {
+        patt += '<ellipse cx="' + (nose + 20) + '" cy="' + (cy - hh * 0.2) + '" rx="7" ry="4" fill="' + pat + '" opacity=".4"/>';
+      }
+    }
+    return '<svg viewBox="0 0 100 60"><defs>' +
+      '<linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="' + back + '"/><stop offset=".45" stop-color="' + flank + '"/><stop offset="1" stop-color="' + belly + '"/></linearGradient>' +
+      '<clipPath id="' + cid + '"><path d="' + body + '"/></clipPath></defs>' +
+      '<path d="' + tail + '" fill="' + fin + '"/>' +
+      '<path d="' + dors + '" fill="' + fin + '"/><path d="' + anal + '" fill="' + fin + '"/>' +
+      '<path d="' + body + '" fill="url(#' + gid + ')" stroke="' + (sil ? '#1b2a31' : shade(back, -0.3)) + '" stroke-width="1"/>' +
+      '<g clip-path="url(#' + cid + ')">' + patt + '</g>' +
+      (sil ? '' : '<circle cx="' + (nose + 6.5) + '" cy="' + (cy - hh * 0.22) + '" r="2.3" fill="#f7f7f2"/><circle cx="' + (nose + 6) + '" cy="' + (cy - hh * 0.22) + '" r="1.25" fill="#101820"/>' +
+        '<path d="M' + (nose + 1) + ' ' + (cy + hh * 0.16) + ' q3 2 6 1" stroke="' + shade(back, -0.35) + '" stroke-width="1.1" fill="none"/>') +
+      '</svg>';
+  }
+
+  function openAlbum() {
+    var body = document.getElementById('albumBody');
+    if (!body) return;
+    var total = 0, kinds = 0;
+    for (var k in FLOG) { if (FLOG[k] && FLOG[k].n) { total += FLOG[k].n; kinds++; } }
+    var N = SPECIES.length;
+    var html = '<div class="scrHead"><div class="money">' + coinSVG() + '<b>' + kinds + '</b><span>من ' + N + ' نوع</span></div>' +
+      '<div style="font-size:11.5px;opacity:.6;font-weight:700">مسكت ' + total + ' سمكة</div></div>' +
+      '<div class="grid2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">';
+    for (var i = 0; i < N; i++) {
+      var sp = SPECIES[i], e = FLOG[i];
+      var got = !!(e && e.n);
+      html += '<div class="fcard' + (got ? '' : ' lock') + '" data-fish="' + i + '">' +
+        '<div class="fpic">' + fishPicSVG(i, !got) + '</div>' +
+        '<div class="fname">' + sp.n + '</div>' +
+        '<div class="fsci">' + (sp.sci || '') + '</div>' +
+        '<div class="fwt">' + (got ? (e.b.toFixed(1) + ' كجم') : '؟') + '</div>' +
+        '</div>';
+    }
+    html += '</div>';
+    body.innerHTML = html;
+    var cards = body.querySelectorAll('.fcard');
+    for (var c = 0; c < cards.length; c++) {
+      cards[c].addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        showFishDetail(+this.getAttribute('data-fish'));
+      });
+    }
+    document.getElementById('album').classList.add('show');
+  }
+
+  function showFishDetail(i) {
+    var sp = SPECIES[i], e = FLOG[i], got = !!(e && e.n);
+    var d = document.getElementById('fishDetail');
+    if (!d) {
+      d = document.createElement('div');
+      d.id = 'fishDetail';
+      d.addEventListener('click', function () { d.classList.remove('show'); });
+      document.getElementById('album').appendChild(d);
+    }
+    var where = got && e.l ? locById(e.l).n : (got ? '—' : 'لسه ما مسكتوش');
+    d.innerHTML = '<div class="fdd"><div class="fdpic">' + fishPicSVG(i, !got) + '</div>' +
+      '<div class="fdn">' + sp.n + '</div><div class="fds">' + (sp.sci || '') + '</div>' +
+      '<div class="fdrow"><span>أكبر وزن</span><b>' + (got ? e.b.toFixed(2) + ' كجم' : '—') + '</b></div>' +
+      '<div class="fdrow"><span>عدد المرات</span><b>' + (got ? e.n : '—') + '</b></div>' +
+      '<div class="fdrow"><span>اتصادت في</span><b>' + where + '</b></div>' +
+      '<div class="fdrow"><span>الوزن الطبيعي</span><b>' + (sp.w ? sp.w[0] + ' - ' + sp.w[1] + ' كجم' : '—') + '</b></div>' +
+      '<div class="fdrow"><span>الندرة</span><b>' + (sp.rar || '—') + '</b></div>' +
+      '<div class="fdtap">اضغط برة عشان تقفل</div></div>';
+    d.classList.add('show');
+  }
+
+  (function () {
+    var css = [
+      '.fcard{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 5px 7px;border-radius:14px;min-width:0;',
+      '  background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.09)}',
+      '.fcard.lock{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.06)}',
+      '.fcard .fpic{width:100%;height:40px;display:flex;align-items:center;justify-content:center}',
+      '.fcard .fpic svg{width:100%;height:40px;display:block}',
+      '.fcard .fname{font-size:10.5px;font-weight:800;text-align:center;line-height:1.2;max-width:100%;',
+      '  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.fcard .fsci{font-size:7.5px;opacity:.45;text-align:center;direction:ltr;line-height:1.2;max-width:100%;',
+      '  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.fcard .fwt{font-size:9.5px;font-weight:800;color:#7fe0ff;margin-top:1px}',
+      '.fcard.lock .fwt{color:rgba(255,255,255,.35)}',
+      '#fishDetail{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;',
+      '  padding:26px;background:rgba(3,10,14,.82)}',
+      '#fishDetail.show{display:flex}',
+      '#fishDetail .fdd{width:100%;max-width:330px;border-radius:22px;padding:18px 18px 14px;',
+      '  background:linear-gradient(180deg,#0f2833,#0a1a22);border:1px solid rgba(255,255,255,.14)}',
+      '#fishDetail .fdpic{height:96px;display:flex;align-items:center;justify-content:center}',
+      '#fishDetail .fdpic svg{width:170px;height:100px}',
+      '#fishDetail .fdn{font-size:18px;font-weight:800;text-align:center;margin-top:4px}',
+      '#fishDetail .fds{font-size:10px;opacity:.5;text-align:center;direction:ltr;margin-bottom:12px}',
+      '.fdrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;',
+      '  border-top:1px solid rgba(255,255,255,.08);font-size:12px}',
+      '.fdrow span{opacity:.6}.fdrow b{font-weight:800}',
+      '.fdtap{text-align:center;font-size:10.5px;opacity:.4;margin-top:10px}',
+      '#closeAlbum,#closeMap{width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.12);',
+      '  color:#fff;font-size:18px;line-height:1;font-family:inherit;padding:0}',
+      '.mapWrap{position:relative;width:100%;border-radius:18px;overflow:hidden;',
+      '  background:linear-gradient(135deg,#0d3b4e,#082630);border:1px solid rgba(255,255,255,.10);',
+      '  flex:1;min-height:0;background:#123f52;display:flex;align-items:center;justify-content:center;margin-bottom:6px}',
+      '.mapBox{position:relative;width:100%;aspect-ratio:89/90;max-height:100%}',
+      '.mapWrap svg.mapsvg{display:block;width:100%;height:100%}',
+      '.pin{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;cursor:pointer}',
+      '.pin .dot{width:13px;height:13px;border-radius:50%;background:#5be08a;box-shadow:0 0 0 3px rgba(91,224,138,.22),0 2px 6px rgba(0,0,0,.5);flex:0 0 13px}',
+      '.pin.lock .dot{background:#5b6b74;box-shadow:0 0 0 3px rgba(91,107,116,.18)}',
+      '.pin.now .dot{background:#ffd45e;box-shadow:0 0 0 4px rgba(255,212,94,.28),0 2px 8px rgba(0,0,0,.6)}',
+      '.pin .lb{font-size:8.6px;font-weight:800;padding:1px 4px;border-radius:5px;background:rgba(4,14,20,.82);',
+      '  border:1px solid rgba(255,255,255,.12);white-space:nowrap;color:#dff3e8}',
+      '.pin.lock .lb{color:#9fb2bb;border-color:rgba(255,255,255,.08)}',
+      '.pin.now .lb{color:#ffd45e;border-color:rgba(255,212,94,.5)}',
+      '.pin.lb-l{flex-direction:row-reverse}',
+      '.pin.lb-t{flex-direction:column-reverse;align-items:center}',
+      '.pin.lb-b{flex-direction:column;align-items:center}',
+      '.pin.sel .dot{transform:scale(1.25)}',
+      '.mapCard{margin-top:10px;border-radius:16px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;',
+      '  background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.11)}',
+      '.mapCard .nm{font-size:13.5px;font-weight:800}',
+      '.mapCard .st{font-size:10.5px;opacity:.6;margin-top:2px}',
+      '.mapCard button{border:0;border-radius:999px;font-size:12.5px;font-weight:800;padding:8px 16px;background:#5be08a;color:#052015}',
+      '.mapCard button.ghost{background:rgba(255,255,255,.14);color:#cfe9d8}'
+    ].join('');
+    var st = document.createElement('style');
+    st.textContent = css;
+    document.head.appendChild(st);
+  })();
+
+  var MAP_PINS = {
+    matrouh: { x: 22.04, y: 9.64, s: 'مطروح', cls: 'lb-b' },
+    alex: { x: 43.19, y: 10.97, s: 'إسكندرية', cls: 'lb-l' },
+    canal: { x: 58.81, y: 13.63, s: 'ترعة الريف', cls: 'lb-b' },
+    nile: { x: 53.60, y: 21.24, s: 'النيل', cls: 'lb-l' },
+    sokhna: { x: 63.94, y: 25.14, s: 'السخنة', cls: 'lb-b' },
+    sharm: { x: 77.99, y: 40.55, s: 'شرم', cls: 'lb-l' },
+    hurghada: { x: 73.88, y: 45.86, s: 'الغردقة', cls: 'lb-l' },
+    nasser: { x: 66.70, y: 79.16, s: 'بحيرة ناصر', cls: 'lb-l' }
+  };
+  function egyptSVG() {
+    var LAND = 'M82.66 26.01 L80.45 29.57 L78.75 36.26 L76.6 40.87 L74.76 42.42 L72.13 39.56 L68.57 35.61 L62.94 22.92 L62.13 23.72 L65.4 33.06 L70.24 41.97 L76.21 55.76 L79.12 60.58 L81.66 65.58 L88.74 75.38 L87.17 76.93 L87.42 82.68 L96.61 90.63 L98.0 92.45 L66.7 92.45 L36.09 92.45 L4.37 92.45 L4.37 59.83 L4.37 28.34 L2.0 21.21 L4.03 15.74 L2.81 11.95 L5.67 7.7 L16.17 7.55 L23.76 9.9 L31.59 12.51 L35.25 13.89 L41.32 11.09 L44.57 8.55 L51.53 7.82 L57.14 8.94 L59.29 13.33 L61.12 10.44 L67.44 12.53 L73.6 13.03 L77.48 10.8 L82.66 26.01 Z';
+    var NILE = 'M53.6 21.24 L52.42 29.74 L49.74 38.42 L53.13 46.57 L57.23 52.06 L65.28 55.6 L64.65 59.77 L67.1 70.57 L66.7 73.94';
+    var D = ['M53.6 21.24 L43.43 11.15','M53.6 21.24 L46.98 8.76','M53.6 21.24 L58.02 8.31'];
+    var NEAR = 'M85.2 19 L104 9 L104 62 L93.5 62 L86.6 30 Z';
+    var LAKE = 'M54.6 92 L57.4 86.4 L63.6 80.6 L66.9 75.4 L64.2 75 L59.8 80.6 L55.9 87.4 Z';
+    var DELTA = 'M53.6 21.24 L43.43 11.15 L48.55 12.74 L58.02 8.31 L58.02 16.28 L53.6 21.24 Z';
+    var WD = 'M-6 -6 L43.4 11.2 L53.6 21.2 L52.4 29.7 L49.7 38.4 L53.1 46.6 L57.2 52.1 L65.3 55.6 L64.7 59.8 L67.1 70.6 L66.7 73.9 L66.7 96 L-6 96 Z';
+    var o = '<svg class="mapsvg" viewBox="-1 -1 89 90" xmlns="http://www.w3.org/2000/svg">'
+      + '<defs><clipPath id="lc"><path d="' + LAND + '"/></clipPath>'
+      + '<pattern id="dune" width="3.2" height="3.2" patternUnits="userSpaceOnUse">'
+      + '<path d="M0 2.5 Q.8 1.3 1.6 2.5 T3.2 2.5" fill="none" stroke="#8a7448" stroke-width=".26" opacity=".3"/></pattern></defs>'
+      + '<rect x="-2" y="-2" width="104" height="104" fill="#123f52"/>'
+      + '<rect x="-2" y="-2" width="104" height="7" fill="#0e3345"/>'
+      + '<path d="M78 26 L84 62 L96 94 L104 94 L104 26 Z" fill="#0e3345"/>'
+      + '<path d="' + NEAR + '" fill="#b9a276" stroke="#6f5f3c" stroke-width=".35" opacity=".9"/>'
+      + '<path d="' + LAND + '" fill="#c3a878" stroke="#7a6740" stroke-width=".45"/>'
+      + '<g clip-path="url(#lc)">'
+      + '<path d="' + WD + '" fill="#dcc59a"/>'
+      + '<path d="' + WD + '" fill="url(#dune)"/>'
+      + '<path d="' + DELTA + '" fill="#9fb06e"/>'
+      + '<path d="' + LAKE + '" fill="#2f8fb5"/>'
+      + '<path d="' + NILE + '" fill="none" stroke="#2f8fb5" stroke-width=".85" stroke-linecap="round"/>';
+    for (var i = 0; i < D.length; i++) o += '<path d="' + D[i] + '" fill="none" stroke="#2f8fb5" stroke-width=".45" stroke-linecap="round"/>';
+    o += '</g>'
+      + '<text x="38" y="2.4" text-anchor="middle" fill="#9fd8ea" font-size="3.4" opacity=".9">البحر المتوسط</text>'
+      + '<text x="83" y="74" text-anchor="middle" fill="#9fd8ea" font-size="3.2" opacity=".9" transform="rotate(66 83 74)">البحر الأحمر</text>'
+      + '</svg>';
+    return o;
+  }
+
+  function openMap() {
+    var body = document.getElementById('mapBody');
+    if (!body) return;
+    var html = '<div class="scrHead"><div class="money">' + coinSVG() + '<b>' + locById(CUR_LOC).n + '</b></div>' +
+      '<div style="font-size:11.5px;opacity:.6;font-weight:700">المستوى ' + XP.lvl + '</div></div>' +
+      '<div class="mapWrap"><div class="mapBox">' + egyptSVG();
+    for (var i = 0; i < LOCS.length; i++) {
+      var L = LOCS[i], P = MAP_PINS[L.id];
+      if (!P) continue;
+      var locked = L.soon || XP.lvl < L.lvl;
+      var on = (L.id === CUR_LOC);
+      html += '<div class="pin ' + P.cls + (on ? ' now' : (locked ? ' lock' : '')) + '" data-loc="' + L.id + '" ' +
+        'style="left:' + ((P.x + 1) / 89 * 100).toFixed(2) + '%;top:' + ((P.y + 1) / 90 * 100).toFixed(2) +
+        '%"><span class="dot"></span><span class="lb">' + P.s + '</span></div>';
+    }
+    html += '</div></div><div id="mapCard"></div>';
+    body.innerHTML = html;
+    var pins = body.querySelectorAll('.pin');
+    for (var p = 0; p < pins.length; p++) {
+      pins[p].addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var id = this.getAttribute('data-loc');
+        for (var q = 0; q < pins.length; q++) pins[q].classList.remove('sel');
+        this.classList.add('sel');
+        showMapCard(id);
+      });
+    }
+    showMapCard(CUR_LOC);
+    document.getElementById('map').classList.add('show');
+  }
+
+  function showMapCard(id) {
+    var box = document.getElementById('mapCard');
+    if (!box) return;
+    var L = locById(id);
+    var locked = L.soon || XP.lvl < L.lvl;
+    var on = (id === CUR_LOC);
+    var act = on ? '<button class="ghost">إنت هنا</button>'
+      : (locked ? '<button class="ghost">' + (L.soon ? 'قريباً' : 'مقفول · مستوى ' + L.lvl) + '</button>'
+        : '<button data-go="' + id + '">روح</button>');
+    box.innerHTML = '<div class="mapCard"><div><div class="nm">' + L.n + '</div>' +
+      '<div class="st">' + (L.sub || '') + '</div></div>' + act + '</div>';
+    var b = box.querySelector('button[data-go]');
+    if (b) b.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var to = this.getAttribute('data-go');
+      closeMap();
+      travelTo(to);
+    });
+  }
 })();
 
 </script>
