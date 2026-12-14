@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 22
-        versionName = "1.11.0"
+        versionName = "1.12.0"
     }
 
     // One stable key for every build, so a new APK installs over the old one
