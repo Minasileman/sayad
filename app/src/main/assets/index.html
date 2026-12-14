@@ -352,6 +352,7 @@
   // ---------- water ----------
   function makeWaterMat(amp, seg) {
     return new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
       uniforms: {
         uTime: { value: 0 }, uAmp: { value: amp },
         uSun: { value: new THREE.Vector3(-0.32, 0.30, -1.0).normalize() },
@@ -401,19 +402,22 @@
 '  float gz = cos(wq.y * 2.55 - uTime * 1.85) * 1.28 * 0.50',
 '           + cos((wq.x - wq.y) * 5.10 - uTime * 2.05) * 2.55 * 0.24',
 '           + cos(wq.y * 11.30 + uTime * 3.45) * 5.65 * 0.09;',
-        '  N = normalize(N + vec3(gx, 0.0, gz) * 0.048 * fade);',
+        '  N = normalize(N + vec3(gx, 0.0, gz) * 0.034 * fade);',
         '  vec2 bp = vW.xz - uBob; float br = length(bp) + 0.0001;',
         '  float ring = sin(br * 6.6 - uTime * 6.2) * exp(-br * 0.42);',
         '  vec2 bdir = bp / br;',
         '  N = normalize(N + vec3(bdir.x, 0.0, bdir.y) * ring * 0.30 * uBobOn * smoothstep(0.02, 0.35, br));',
 '  float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);',
-        '  fres = 0.02 + 0.78 * fres;',
+        '  fres = 0.02 + 0.60 * fres;',
         '  vec3 R = reflect(-V, N);',
         '  vec3 skyC = mix(uSkyLow, uSkyHigh, clamp(R.y * 1.6, 0.0, 1.0));',
         '  vec3 base = mix(uDeep, uShal, smoothstep(-0.13, 0.16, vH));',
         '  vec3 col = mix(base, skyC, fres);',
         '  vec3 Hv = normalize(uSun + V);',
-        '  float spec = pow(max(dot(N, Hv), 0.0), 340.0);',
+        '  float ndh = max(dot(N, Hv), 0.0);',
+'  float spec = pow(ndh, 300.0);',
+'  float spark = pow(max(0.0, sin(wq.x * 9.0 + uTime * 2.3) * sin(wq.y * 11.0 - uTime * 1.9)), 40.0) * pow(ndh, 40.0);',
+'  col += vec3(1.0, 0.99, 0.94) * spark * 2.2;',
         '  col += vec3(1.0, 0.95, 0.84) * spec * 0.75;',
         '  float glit = pow(max(dot(N, Hv), 0.0), 22.0) * 0.045;',
         '  col += vec3(1.0, 0.97, 0.90) * glit;',
@@ -422,7 +426,10 @@
         '  col = mix(col, vec3(0.90, 0.94, 0.95), clamp(foam, 0.0, 1.0) * 0.45);',
         '  float d = length(cameraPosition - vW);',
         '  col = mix(col, uHaze, smoothstep(70.0, 340.0, d) * 0.85);',
-        '  gl_FragColor = vec4(col, 1.0);',
+        '  float a = 0.06 + 0.46 * pow(1.0 - max(dot(N, V), 0.0), 2.4);',
+'  a = clamp(max(a, fres * 0.72) + spec * 1.6 + spark * 1.6 + glit * 0.45, 0.0, 0.72);',
+'  a = mix(a, 1.0, smoothstep(55.0, 240.0, d));',
+'  gl_FragColor = vec4(col, a);',
         '}'
       ].join('\n')
     });
@@ -434,11 +441,97 @@
   scene.add(water);
 
   var farMat = makeWaterMat(0.0, 0);
-  var farGeo = new THREE.PlaneGeometry(6000, 6000, 1, 1);
+  var farGeo = new THREE.RingGeometry(170, 3000, 110, 1);
   farGeo.rotateX(-Math.PI / 2);
   var farWater = new THREE.Mesh(farGeo, farMat);
-  farWater.position.y = -0.05;
+  farWater.position.y = 0.0;
+  farWater.renderOrder = -1;
   scene.add(farWater);
+
+  // ---------- river / sea bed, seen through the surface ----------
+  var BED_Y = -3.6;
+  var bedMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(0x0a2a2c) },
+      uShal: { value: new THREE.Color(0x1d5a52) },
+      uSand: { value: new THREE.Color(0x5f5a3e) },
+      uHaze: { value: new THREE.Color(0xb3cdbd) },
+      uAmb: { value: 1.0 }
+    },
+    vertexShader: [
+      'varying vec3 vBW;',
+      'void main(){',
+      '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+      '  vBW = wp.xyz;',
+      '  gl_Position = projectionMatrix * viewMatrix * wp;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform float uTime; uniform vec3 uDeep; uniform vec3 uShal; uniform vec3 uSand; uniform vec3 uHaze; uniform float uAmb;',
+      'varying vec3 vBW;',
+      'float hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'float nse(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+      '  return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y); }',
+      'void main(){',
+      '  vec2 q = vBW.xz;',
+      '  float d = length(cameraPosition - vBW);',
+      '  float n1 = nse(q * 0.45), n2 = nse(q * 2.30 + 4.0), n3 = nse(q * 7.10 - 7.0);',
+      '  vec3 sand = uSand * (0.88 + 0.38 * n1 + 0.24 * n2 + 0.14 * n3);',
+      '  sand *= 0.88 + 0.22 * sin(q.x * 0.30 + n1 * 6.0) * sin(q.y * 0.26 + n2 * 5.0);',
+'  sand *= 1.0 - 0.16 * smoothstep(0.58, 0.92, n3);',
+      '  float t = uTime;',
+      '  float c1 = sin(q.x * 5.60 + sin(q.y * 3.60 + t * 0.95) * 2.1 + t * 1.10);',
+      '  float c2 = sin(q.y * 4.90 + sin(q.x * 4.20 - t * 0.86) * 2.0 - t * 0.95);',
+      '  float ca = pow(max(0.0, c1 * c2), 2.6);',
+      '  vec3 deepC = mix(uDeep, uShal, 0.30) * 1.05;',
+      '  float g = smoothstep(1.0, 20.0, d);',
+      '  vec3 col = mix(sand, deepC, g * 0.94) * uAmb;',
+      '  col += mix(uShal, vec3(0.78, 0.95, 0.88), 0.35) * ca * 0.55 * (1.0 - g) * uAmb;',
+      '  col += vec3(0.60, 0.78, 0.72) * ca * 0.20 * (1.0 - g * 0.5) * uAmb;',
+      '  col = mix(col, uHaze, smoothstep(40.0, 260.0, d) * 0.92);',
+      '  gl_FragColor = vec4(col, 1.0);',
+      '}'
+    ].join('\n')
+  });
+  var bedGeo = new THREE.PlaneGeometry(1400, 1400, 1, 1);
+  bedGeo.rotateX(-Math.PI / 2);
+  var bed = new THREE.Mesh(bedGeo, bedMat);
+  bed.position.y = BED_Y;
+  scene.add(bed);
+
+  // ---------- underwater light absorption shared by every fish material ----------
+  var WAT = {
+    y: { value: 0.0 },
+    col: { value: new THREE.Color(0x0b3b44) },
+    k: { value: 1.0 }
+  };
+  function waterTint(mat) {
+    if (!mat) return mat;
+    if (mat.emissiveIntensity !== undefined && mat.userData._emBase === undefined) mat.userData._emBase = mat.emissiveIntensity;
+    mat.onBeforeCompile = function (sh) {
+      sh.uniforms.uWY = WAT.y;
+      sh.uniforms.uWCol = WAT.col;
+      sh.uniforms.uWK = WAT.k;
+      sh.vertexShader = 'varying vec3 vFishW;\n' + sh.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\n  vFishW = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+      sh.fragmentShader = 'varying vec3 vFishW;\nuniform float uWY;\nuniform vec3 uWCol;\nuniform float uWK;\n' +
+        sh.fragmentShader.replace(
+          '#include <fog_fragment>',
+          'float _fdep = max(0.0, uWY - vFishW.y);\n' +
+          'float _fcam = length(cameraPosition - vFishW);\n' +
+          'float _fab = 1.0 - exp(-(_fdep * 0.19 + _fcam * 0.019) * uWK);\n' +
+          '_fab = clamp(_fab, 0.0, 0.36);\n' +
+          'gl_FragColor.rgb *= 1.0 - 0.07 * min(1.0, _fdep * 0.5);\n' +
+          'gl_FragColor.rgb = mix(gl_FragColor.rgb, uWCol, _fab);\n' +
+          '#include <fog_fragment>'
+        );
+    };
+    mat.needsUpdate = true;
+    return mat;
+  }
 
   // ---------- time of day ----------
   var TOD_PRESETS = [
@@ -464,6 +557,7 @@
       wDeep: 0x04121c, wShal: 0x0a2a38, wSkyLow: 0x2d4258, wSkyHigh: 0x0e2137, wHaze: 0x1d3044 }
   ];
   var TOD = null;
+  var _todDim = 1.0;
   function applyTOD() {
     var fm = (location.search || '').match(/tod=(\d+)/);
     var hr = fm ? parseInt(fm[1], 10) : new Date().getHours();
@@ -474,6 +568,8 @@
       else { if (hr >= q.h0 || hr < q.h1) { p = q; break; } }
     }
     TOD = p;
+    _todDim = Math.pow(Math.max(0.10, Math.min(1.0, p.dirI / 1.25)), 1.6);
+    if (typeof bedMat !== 'undefined' && bedMat) bedMat.uniforms.uAmb.value = _todDim;
     skyMat.uniforms.uTop.value.setHex(p.top);
     skyMat.uniforms.uMid.value.setHex(p.mid);
     skyMat.uniforms.uBot.value.setHex(p.bot);
@@ -495,6 +591,11 @@
     farMat.uniforms.uSkyLow.value.setHex(p.wSkyLow);
     farMat.uniforms.uSkyHigh.value.setHex(p.wSkyHigh);
     farMat.uniforms.uHaze.value.setHex(p.wHaze);
+    if (typeof bedMat !== 'undefined' && bedMat) {
+      bedMat.uniforms.uDeep.value.setHex(p.wDeep);
+      bedMat.uniforms.uShal.value.setHex(p.wShal);
+      bedMat.uniforms.uHaze.value.setHex(p.wHaze);
+    }
   }
 
   // ---------- boat ----------
@@ -855,7 +956,7 @@
         blob(g, Math.cos(a) * rr, (0.12 + Math.random() * 0.34) * s, Math.sin(a) * rr,
           (0.16 + Math.random() * 0.30) * s, pal[Math.floor(Math.random() * pal.length)]);
       }
-      g.position.set(x, 0, z);
+      g.position.set(x, BED_Y + 0.10, z);
       seaDecor.add(g);
     }
     bommie(SPOTS[2].x - 1.2, SPOTS[2].z + 0.8, 1.15);
@@ -871,28 +972,28 @@
   var LOCS = [
     { id: 'canal', n: 'ترعة الريف', sub: 'مياه عذبة ضحلة · بلطي وحنشان', lvl: 1,
       sp: ['البلطي الأخضر', 'البلطي الأزرق', 'أبو شوكة', 'الراية', 'القرموط الأنقليساوي'],
-      deep: 0x123322, shal: 0x2e6b45, skyLow: 0xa8c9a8 },
+      deep: 0x123322, shal: 0x2e6b45, skyLow: 0xa8c9a8, sand: 0x8d8259 },
     { id: 'nile', n: 'النيل', sub: 'نهر جاري · فرخ النيل والبياض', lvl: 1,
       sp: ['البلطي النيلي', 'القرموط الأفريقي', 'البنّي', 'اللبيس', 'البياض', 'فرخ النيل', 'الأنوم', 'السمكة الكهربية', 'البوري', 'الجرجار'],
-      deep: 0x0a2a2c, shal: 0x1d5a52, skyLow: 0xb3cdbd },
+      deep: 0x0a2a2c, shal: 0x1d5a52, skyLow: 0xb3cdbd, sand: 0x7e7550 },
     { id: 'nasser', n: 'بحيرة ناصر', sub: 'بحيرة واسعة · مبروك وكارب وكلب النيل', lvl: 3,
       sp: ['فرخ النيل', 'البياض الرمادي', 'الكارب الشائع', 'المبروك الفضي', 'مبروك الحشائش', 'كلب النيل', 'الأنومة', 'البلطي الجليلي', 'الجرجار'],
-      deep: 0x06202e, shal: 0x14586a, skyLow: 0xa9c6d6 },
+      deep: 0x06202e, shal: 0x14586a, skyLow: 0xa9c6d6, sand: 0x8a8064 },
     { id: 'alex', n: 'البحر المتوسط · إسكندرية', sub: 'بحر مفتوح · قاروص ودنيس', lvl: 5,
       sp: ['القاروص', 'الدنيس', 'سلطان إبراهيم', 'اللوقس', 'البوري'],
-      deep: 0x08303f, shal: 0x1a6f7d, skyLow: 0xbcd3dc },
+      deep: 0x08303f, shal: 0x1a6f7d, skyLow: 0xbcd3dc, sand: 0xd6c9a4 },
     { id: 'matrouh', n: 'مرسى مطروح والسلوم', sub: 'ساحل صخري · لوقس ودراك', lvl: 6,
       sp: ['اللوقس', 'القاروص', 'الدراك', 'سلطان إبراهيم', 'الدنيس'],
-      deep: 0x06364a, shal: 0x1f8fa0, skyLow: 0xc3dde2 },
+      deep: 0x06364a, shal: 0x1f8fa0, skyLow: 0xc3dde2, sand: 0xd2c197 },
     { id: 'sokhna', n: 'البحر الأحمر · العين السخنة', sub: 'شعاب ومرجان · حريد وفسكر', lvl: 8,
       sp: ['الحريد', 'الفسكر', 'الشعور', 'الناجل'],
-      deep: 0x05414f, shal: 0x1892a0, skyLow: 0xc8e2e0 },
+      deep: 0x05414f, shal: 0x1892a0, skyLow: 0xc8e2e0, sand: 0xe2d4b0 },
     { id: 'sharm', n: 'شرم الشيخ', sub: 'شعاب عميقة · ناجل وكنعد', lvl: 10,
       sp: ['الناجل', 'الحريد', 'الشعور', 'الكنعد', 'الفسكر'],
-      deep: 0x032f52, shal: 0x1177a8, skyLow: 0xbfd9e6 },
+      deep: 0x032f52, shal: 0x1177a8, skyLow: 0xbfd9e6, sand: 0xe6dab8 },
     { id: 'hurghada', n: 'الغردقة', sub: 'بحر مفتوح وأسماك كبيرة · تونة وكنعد', lvl: 12,
       sp: ['الكنعد', 'التونة', 'الناجل', 'الشعور'],
-      deep: 0x042a4a, shal: 0x0f6f9e, skyLow: 0xc0d8e4 }
+      deep: 0x042a4a, shal: 0x0f6f9e, skyLow: 0xc0d8e4, sand: 0xded2ac }
   ];
   var CUR_LOC = 'nile';
   try { var rawL = localStorage.getItem('fish_loc'); if (rawL) CUR_LOC = rawL; } catch (e) {}
@@ -915,12 +1016,20 @@
     farMat.uniforms.uDeep.value.setHex(L.deep);
     farMat.uniforms.uShal.value.setHex(L.shal);
     farMat.uniforms.uSkyLow.value.setHex(L.skyLow);
+    if (bedMat) {
+      bedMat.uniforms.uDeep.value.setHex(L.deep);
+      bedMat.uniforms.uShal.value.setHex(L.shal);
+      bedMat.uniforms.uSand.value.setHex(L.sand || 0x6a6448);
+      bedMat.uniforms.uHaze.value.setHex(L.skyLow);
+    }
+    WAT.col.value.setHex(L.shal).lerp(new THREE.Color(L.skyLow), 0.42).multiplyScalar(0.42 + 0.60 * _todDim);
     for (var sk in SCENE_SETS) SCENE_SETS[sk].visible = (sk === CUR_LOC);
     var isSea = (CUR_LOC === 'alex' || CUR_LOC === 'matrouh' || CUR_LOC === 'sokhna' || CUR_LOC === 'sharm' || CUR_LOC === 'hurghada');
     if (typeof freshDecor !== 'undefined') freshDecor.visible = !isSea;
     if (typeof freshReeds !== 'undefined') freshReeds.visible = !isSea;
     if (typeof seaDecor !== 'undefined') seaDecor.visible = isSea;
     if (waterMat && waterMat.uniforms.uAmp) waterMat.uniforms.uAmp.value = isSea ? 1.55 : 1.0;
+    if (typeof rebuildSchool === 'function' && typeof schoolFish !== 'undefined') rebuildSchool();
     ensureGearFitsLoc();
     try { localStorage.setItem('fish_loc', CUR_LOC); } catch (e) {}
     if (typeof refreshHud === 'function') refreshHud();
@@ -1394,6 +1503,47 @@
     return { u0: 0.23, u1: 0.82, h0: 0.082, h1: 0, sweep: 0.018 };
   }
 
+  // how deep in the water column each species sits (units below the surface)
+  var FISH_DEPTH = [0.85, 2.00, 1.70, 0.90, 1.25, 0.80, 1.10, 0.90, 1.35, 1.00, 0.85, 1.75,
+                    1.30, 2.10, 1.95, 2.05, 0.70, 1.15, 2.00, 1.90, 1.30, 1.50, 1.70, 2.20,
+                    1.60, 0.95, 1.50, 1.90, 1.00, 1.70, 1.60, 1.10, 2.00];
+  function fishDepth(idx) {
+    var d = FISH_DEPTH[idx];
+    return (d === undefined || d === null) ? 1.2 : d;
+  }
+
+  // ---------- soft shadow a fish throws on the bed ----------
+  var shadowTex = (function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    var cx = cv.getContext('2d');
+    var g = cx.createRadialGradient(32, 32, 1, 32, 32, 31);
+    g.addColorStop(0, 'rgba(0,0,0,0.90)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.40)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(cv);
+  })();
+  var shadowGeo = new THREE.PlaneGeometry(1, 1);
+  shadowGeo.rotateX(-Math.PI / 2);
+  function makeFishShadow() {
+    var m = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({
+      map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false, color: 0x03151b
+    }));
+    m.visible = false;
+    scene.add(m);
+    return m;
+  }
+  var liveShadow = makeFishShadow();
+  function setFishShadow(pos, len) {
+    if (!liveShadow) return;
+    var dep = Math.max(0.25, -pos.y);
+    liveShadow.position.set(pos.x, BED_Y + 0.04, pos.z);
+    var sc = 0.80 * len + dep * 0.34;
+    liveShadow.scale.set(sc, 1, sc * 0.86);
+    liveShadow.material.opacity = 0.46 / (1.0 + dep * 0.55);
+    liveShadow.visible = true;
+  }
+
   function buildFishModel(idx) {
     var L = fishLook(idx), P = fishShape(L);
     var grp = new THREE.Group();
@@ -1524,6 +1674,12 @@
       grp.add(pup);
     }
 
+    grp.traverse(function (o) {
+      if (!o.material) return;
+      waterTint(o.material);
+      var eb = o.material.userData._emBase;
+      if (eb !== undefined) o.material.emissiveIntensity = eb * (0.28 + 0.72 * _todDim);
+    });
     grp.userData = { body: body, base: body.geometry.attributes.position.array.slice(0), fins: fins, P: P, L: L };
     return grp;
   }
@@ -1568,7 +1724,7 @@
       var bx = base[i * 3], bz = base[i * 3 + 2];
       var k = Math.max(0, (bx - P_X0) / (P_X1 - P_X0));
       var ph = time * 7.4 - k * 5.2;
-      var off = Math.sin(ph) * amp * (0.015 + k * k * 1.55);
+      var off = Math.sin(ph) * amp * (0.012 + k * k * 0.80);
       p.array[i * 3 + 2] = bz + off;
       p.array[i * 3] = bx - Math.abs(off) * 0.10 * k;
     }
@@ -1584,29 +1740,45 @@
     }
   }
 
-  // ---------- shoal: fish silhouettes just under the surface ----------
+  // ---------- schools cruising under the surface ----------
   var shoal = new THREE.Group();
   scene.add(shoal);
-  var shoalFish = [];
-  for (var sf = 0; sf < 18; sf++) {
-    var mi = sf % FISH_DATA.length;
-    var mt = new THREE.MeshBasicMaterial({ map: FISH_TEX[mi], transparent: true, opacity: 0.62, depthWrite: false, color: 0x0e3440 });
-    var ar = FISH_DATA[mi].ar;
-    var hgt = 0.55 + Math.random() * 0.95;
-    var quad = new THREE.Mesh(new THREE.PlaneGeometry(hgt * ar, hgt), mt);
-    quad.rotation.x = -Math.PI / 2;
-    var grp = new THREE.Group();
-    grp.add(quad);
-    shoal.add(grp);
-    shoalFish.push({
-      m: grp,
-      r: 3 + Math.random() * 11,
-      a: Math.random() * 6.283,
-      sp: (0.08 + Math.random() * 0.16) * (Math.random() < 0.5 ? -1 : 1),
-      ph: Math.random() * 6.283,
-      zc: -11 - Math.random() * 24
-    });
+  var schoolFish = [];
+  var _schoolLoc = null;
+  var SCHOOLS = [
+    { cx: -3.4, cz: -16.5, rad: 4.6, dep: 1.30, sp: 0.145, sc: 0.40, n: 5 },
+    { cx: 4.6, cz: -21.5, rad: 3.8, dep: 1.75, sp: -0.120, sc: 0.48, n: 4 },
+    { cx: 0.4, cz: -29.0, rad: 6.0, dep: 2.20, sp: 0.095, sc: 0.55, n: 4 }
+  ];
+  function rebuildSchool() {
+    if (_schoolLoc === CUR_LOC && schoolFish.length) return;
+    _schoolLoc = CUR_LOC;
+    for (var q = 0; q < schoolFish.length; q++) {
+      shoal.remove(schoolFish[q].m);
+      if (schoolFish[q].sh) { scene.remove(schoolFish[q].sh); schoolFish[q].sh.material.dispose(); }
+    }
+    schoolFish.length = 0;
+    var pool = locSpecies();
+    for (var si2 = 0; si2 < SCHOOLS.length; si2++) {
+      var sc0 = SCHOOLS[si2];
+      for (var k2 = 0; k2 < sc0.n; k2++) {
+        var idx2 = pool[(si2 * 3 + k2) % pool.length];
+        var mdl = getFishModel(idx2).clone(true);
+        var holder = new THREE.Group();
+        holder.add(mdl);
+        var s0 = sc0.sc * (0.86 + Math.random() * 0.30);
+        mdl.scale.setScalar(s0);
+        shoal.add(holder);
+        schoolFish.push({
+          m: holder, mdl: mdl, sh: makeFishShadow(), s: sc0,
+          a: Math.random() * 6.283, rad: sc0.rad * (0.62 + Math.random() * 0.55),
+          dep: sc0.dep + (Math.random() - 0.5) * 0.45,
+          ph: Math.random() * 6.283, len: s0 * 0.95, yaw: Math.random() * 6.283, roll: 0
+        });
+      }
+    }
   }
+  rebuildSchool();
 
   // ---------- splash particles ----------
   var PCOUNT = 220;
@@ -2400,6 +2572,8 @@
     S.state = 'bite';
     S.biteT = 1.30;
     S.pendingIdx = pickSpecies();
+    S.fishDep = fishDepth(S.pendingIdx);
+    S.fishAng = Math.random() * 6.283;
     if (!liveFish) liveFish = buildLiveFish();
     setLiveFish(S.pendingIdx);
     liveFish.scale.set(1.02, 1.02, 1.02);
@@ -2438,6 +2612,8 @@
     currentFish = { n: sp.n, sci: sp.sci, rar: sp.rar, w: w, idx: fi, spec: sp };
     if (!liveFish) liveFish = buildLiveFish();
     setLiveFish(fi);
+    S.fishDep = fishDepth(fi);
+    if (!S.fishAng) S.fishAng = Math.random() * 6.283;
     var t01 = (w - sp.w[0]) / Math.max(0.001, (sp.w[1] - sp.w[0]));
     S.len = 0.95 + 1.35 * Math.pow(t01, 0.65);
     liveFish.scale.set(S.len, S.len, S.len);
@@ -2550,6 +2726,7 @@
     waterMat.uniforms.uTime.value = S.t;
     skyMat.uniforms.uTime.value = S.t;
     farMat.uniforms.uTime.value = S.t;
+    bedMat.uniforms.uTime.value = S.t;
 
     // rod bend + reel spin
     var bendTarget = 0.060 + Math.sin(S.t * 1.15) * 0.012;
@@ -2600,6 +2777,19 @@
     boat.position.y = Math.sin(S.t * 1.4) * 0.05;
     boatFg.position.y = -0.80 + 0.58 * (S.camK || 0);
     boat.rotation.z = Math.sin(S.t * 1.1) * 0.012;
+    if (S.view === 'top') {
+      var vtx = floatMesh.visible ? floatPos.x : 0, vtz = floatMesh.visible ? floatPos.z : -12;
+      camera.position.set(vtx + 0.15, 6.4, vtz + 2.4);
+      camera.lookAt(vtx, -1.7, vtz);
+      rod.visible = false; boatFg.visible = false;
+    } else if (S.view === 'side') {
+      var vsx = floatMesh.visible ? floatPos.x : 0, vsz = floatMesh.visible ? floatPos.z : -12;
+      camera.position.set(vsx + 2.4, 0.85, vsz + 3.4);
+      camera.lookAt(vsx, -1.1, vsz);
+      rod.visible = false; boatFg.visible = false;
+    } else {
+      rod.visible = true; boatFg.visible = true;
+    }
 
     if (S.state === 'charge') {
       S.power += S.chargeDir * dt * 1.15;
@@ -2630,6 +2820,7 @@
       if (S.waitT <= 0) doBite();
     }
 
+    if (liveShadow) liveShadow.visible = false;
     if (S.state === 'bite') {
       S.biteT -= dt;
       var prog = Math.min(1, Math.max(0, 1 - S.biteT / 1.30));
@@ -2639,13 +2830,17 @@
       ring.scale.setScalar(1 + Math.sin(S.t * 12) * 0.25);
       ring.material.opacity = 0.45 * (1 - ease * 0.5);
       if (liveFish) {
-        var d0 = 1.25 - ease * 0.95;
-        var fx3 = floatPos.x + d0;
-        var fz3 = floatPos.z + 0.20;
-        var fy3 = -0.05 + Math.sin(S.t * 6) * 0.02 - ease * 0.06;
+        var dep0 = S.fishDep || 1.2;
+        var fy3 = -dep0 + (dep0 - 0.70) * ease + Math.sin(S.t * 5.2) * 0.035;
+        var rr3 = 1.55 - 0.85 * ease;
+        var an3 = (S.fishAng || 0) + S.t * (0.55 + 0.85 * ease);
+        var fx3 = floatPos.x + Math.cos(an3) * rr3;
+        var fz3 = floatPos.z + Math.sin(an3) * rr3 * 0.8;
+        var vx3 = -Math.sin(an3), vz3 = Math.cos(an3) * 0.8;
         liveFish.position.set(fx3, fy3, fz3);
-        liveFish.rotation.set(0, Math.atan2(floatPos.z - fz3, -(floatPos.x - fx3)), 0);
-        swimFish(S.t * 0.75, 0.10 + 0.10 * ease);
+        liveFish.rotation.set(Math.sin(S.t * 2.3) * 0.05, Math.atan2(vz3, -vx3) + Math.sin(S.t * 3.1) * 0.07, Math.sin(S.t * 2.9) * 0.11 - 0.04);
+        swimFish(S.t * 0.90, 0.10 + 0.12 * ease);
+        setFishShadow(liveFish.position, 1.0);
       }
       if (S.biteT <= 0) { ring.visible = false; setHint(''); if (liveFish) liveFish.visible = false; beginWait(); }
     }
@@ -2671,7 +2866,7 @@
       tensFill.style.background = S.tension > 0.86 ? '#ff5a6e' : (S.tension < 0.25 ? '#6ea8ff' : '#5be08a');
       progFill.style.width = (S.progress * 100) + '%';
       floatPos.x += Math.sin(S.t * 3.1) * dt * (0.4 + 0.9 * stam);
-      floatPos.z += dt * 0.30;
+      floatPos.z += dt * (0.22 + 1.05 * S.progress);
       floatPos.y = -0.05;
 
       var tired = 1 - stam;
@@ -2680,17 +2875,25 @@
       var jp = Math.sin(S.t * jumpRate);
 
       if (liveFish) {
-        var fz0 = Math.max(floatPos.z, -7.2);
-        var lx = floatPos.x + Math.sin(S.t * (1.1 + sp.speed * 0.05)) * (0.16 + 0.26 * stam);
-        var lz = fz0 + Math.cos(S.t * 0.8) * 0.22;
-        var ly = 0.10 + Math.max(0, jp - 0.55) * 0.95;
+        var fz0 = Math.max(floatPos.z, -8.4);
+        var rad0 = 0.90 - 0.32 * S.progress;
+        var ang0 = (S.fishAng || 0) * 1.7 + S.t * (0.85 + sp.speed * 0.075) * (0.55 + 0.85 * stam);
+        var lx = floatPos.x + Math.cos(ang0) * rad0;
+        var lz = fz0 + Math.sin(ang0) * rad0 * 0.72;
+        var dep1 = Math.min(S.fishDep || 1.2, 1.45);
+        var ly = -(dep1 - 0.72 * S.progress) + Math.sin(S.t * (5.0 + sp.speed * 0.45)) * (0.05 + 0.10 * stam);
+        ly -= 0.22 * stam * Math.max(0, jp);
+        var minD = -(0.42 + 0.30 * (S.len || 1.2));
+        if (ly > minD) ly = minD;
+        var vx0 = -Math.sin(ang0), vz0 = Math.cos(ang0) * 0.72;
         liveFish.position.set(lx, ly, lz);
         liveFish.rotation.set(
-          Math.sin(S.t * 1.6) * 0.12,
-          0.22 * Math.sin(S.t * 0.9) - 0.10,
-          Math.sin(S.t * (1.9 + sp.speed * 0.10)) * (0.26 * stam) + 0.10
+          Math.sin(S.t * 1.6) * 0.10,
+          Math.atan2(vz0, -vx0) + Math.sin(S.t * 2.4) * 0.10,
+          -0.30 * (0.4 + 0.6 * stam) + Math.sin(S.t * (1.9 + sp.speed * 0.10)) * (0.14 * stam)
         );
-        swimFish(S.t * (freq / 7.4), (0.10 + 0.30 * stam) * (0.7 + 0.5 * Math.min(1, sp.pull / 90)));
+        swimFish(S.t * (freq / 7.4), (0.09 + 0.20 * stam) * (0.7 + 0.5 * Math.min(1, sp.pull / 90)));
+        setFishShadow(liveFish.position, S.len || 1.2);
       }
 
       if (jp > 0.66 && !S._splashed) {
@@ -2728,17 +2931,47 @@
       if (S.resultT <= 0) toIdle();
     }
 
-    // shoal
-    for (var si = 0; si < shoalFish.length; si++) {
-      var sq = shoalFish[si];
-      sq.a += sq.sp * dt;
-      var fx2 = Math.cos(sq.a) * sq.r;
-      var fz2 = sq.zc + Math.sin(sq.a) * sq.r * 0.5;
-      sq.m.position.set(fx2, 0.16 + Math.sin(S.t * 1.7 + sq.ph) * 0.015, fz2);
-      var mvx = -Math.sin(sq.a) * sq.sp;
-      var mvz = Math.cos(sq.a) * 0.5 * sq.sp;
-      sq.m.rotation.y = Math.atan2(-mvz, mvx);
-      sq.m.visible = fz2 < -4.0 && fz2 > -48.0 && Math.abs(fx2) < 34.0;
+    // schools of fish under the surface
+    for (var si = 0; si < schoolFish.length; si++) {
+      var sq = schoolFish[si], sc1 = sq.s;
+      sq.a += sc1.sp * dt;
+      var tx1 = sc1.cx + Math.cos(sq.a) * sq.rad;
+      var tz1 = sc1.cz + Math.sin(sq.a) * sq.rad * 0.62;
+      var ty1 = -sq.dep + Math.sin(S.t * 0.85 + sq.ph) * 0.11;
+      for (var sj = 0; sj < schoolFish.length; sj++) {
+        if (sj === si) continue;
+        var ot = schoolFish[sj];
+        var dx1 = tx1 - ot.m.position.x, dz1 = tz1 - ot.m.position.z;
+        var dd1 = Math.sqrt(dx1 * dx1 + dz1 * dz1);
+        var want1 = 0.34 + sq.len * 1.1;
+        if (dd1 > 0.0001 && dd1 < want1) {
+          tx1 += dx1 / dd1 * (want1 - dd1) * 0.80;
+          tz1 += dz1 / dd1 * (want1 - dd1) * 0.80;
+        }
+      }
+      var px0 = sq.m.position.x, pz0 = sq.m.position.z;
+      var k3 = Math.min(1, dt * 2.6);
+      var nx1 = px0 + (tx1 - px0) * k3;
+      var nz1 = pz0 + (tz1 - pz0) * k3;
+      var mvx1 = nx1 - px0, mvz1 = nz1 - pz0;
+      if (Math.abs(mvx1) + Math.abs(mvz1) > 0.00002) {
+        var wantYaw = Math.atan2(mvz1, -mvx1);
+        var dy1 = ((wantYaw - sq.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        sq.yaw += dy1 * Math.min(1, dt * 5.0);
+        sq.roll = dy1 * 1.8;
+      }
+      sq.m.position.set(nx1, ty1, nz1);
+      sq.m.rotation.set(Math.sin(S.t * 1.7 + sq.ph) * 0.05, sq.yaw, sq.roll * 0.45 + Math.sin(S.t * 2.6 + sq.ph) * 0.08);
+      sq.mdl.rotation.y = Math.sin(S.t * 9.0 + sq.ph) * 0.17;
+      sq.m.visible = nz1 < -4.0 && nz1 > -52.0 && Math.abs(nx1) < 40.0;
+      if (sq.sh) {
+        var shd = Math.max(0.25, -ty1);
+        sq.sh.position.set(nx1, BED_Y + 0.04, nz1);
+        var ss = 0.72 * sq.len + shd * 0.30;
+        sq.sh.scale.set(ss, 1, ss * 0.86);
+        sq.sh.material.opacity = 0.34 / (1.0 + shd * 0.55);
+        sq.sh.visible = sq.m.visible;
+      }
     }
 
     // particles
@@ -2792,7 +3025,16 @@
   requestAnimationFrame(frame);
 
   // test hook
-  window.__fish = { S: S, doBite: doBite, hookFish: hookFish, endFight: endFight, gear: GEAR, gs: GEAR_S, shop: openShop, look: applyRodLook, rod: rod, lf: liveFish, get lf2(){ return liveFish; } };
+  window.__fish = {
+    S: S, doBite: doBite, hookFish: hookFish, endFight: endFight, gear: GEAR, gs: GEAR_S,
+    shop: openShop, look: applyRodLook, rod: rod, lf: liveFish,
+    get lf2() { return liveFish; },
+    cam: camera, float: floatPos, school: schoolFish,
+    view: function (v) { S.view = v; },
+    place: function (x, z) { floatPos.set(x, 0.0, z); floatMesh.visible = true; },
+    speciesIndex: function (n) { for (var i = 0; i < SPECIES.length; i++) if (SPECIES[i].n === n) return i; return 0; },
+    depth: fishDepth
+  };
 })();
 
 </script>
