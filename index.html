@@ -2317,6 +2317,36 @@ function makeFins(W, L, finMat) {
   return mesh;
 }
 let matRef = null, finRef = null;
+function makeFishContact() {
+  const g = new THREE.Group();
+  const dark = new THREE.Mesh(new THREE.CircleGeometry(1, 28),
+    new THREE.MeshBasicMaterial({ color: 0x073442, transparent: true, opacity: 0.30,
+      depthWrite: false, depthTest: false }));
+  dark.rotation.x = -Math.PI * 0.5; dark.position.y = 0.012; dark.renderOrder = 4;
+  g.add(dark);
+  const foamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uAmp: { value: 1 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uTime; uniform float uAmp; varying vec2 vUv;
+      void main(){
+        float a = vUv.x * 6.2831;
+        float n1 = sin(a * 9.0 + uTime * 3.1) * 0.5 + 0.5;
+        float n2 = sin(a * 17.0 - uTime * 4.3 + vUv.y * 6.0) * 0.5 + 0.5;
+        float n = n1 * 0.6 + n2 * 0.4;
+        float radial = smoothstep(0.0, 0.45, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
+        float alpha = radial * (0.30 + 0.70 * n) * uAmp;
+        gl_FragColor = vec4(vec3(0.92, 0.99, 1.0), alpha * 0.72);
+        #include <colorspace_fragment>
+      }`
+  });
+  const foam = new THREE.Mesh(new THREE.RingGeometry(0.42, 1.0, 40, 2), foamMat);
+  foam.rotation.x = -Math.PI * 0.5; foam.position.y = 0.022; foam.renderOrder = 5;
+  g.add(foam);
+  g.userData.foam = foam; g.userData.dark = dark;
+  return g;
+}
 function makeFightFishSprite(sp) {
   const data = SPRITE_DATA[sp.id];
   if (!data) return null;
@@ -2346,7 +2376,9 @@ function makeFightFishSprite(sp) {
           r += cd[i] * k; g += cd[i + 1] * k; b += cd[i + 2] * k; w += k;
         }
         if (w > 0) speciesCol.setRGB(r / w / 255, g / w / 255, b / w / 255);
-        speciesCol.multiplyScalar(0.92);
+        const hsl = { h: 0, s: 0, l: 0 };
+        speciesCol.getHSL(hsl);
+        speciesCol.setHSL(hsl.h, Math.min(1, hsl.s * 1.12 + 0.06), hsl.l * 0.58);
         if (matRef) matRef.material.uniforms.uColor.value.copy(speciesCol);
         if (finRef) {
           const ca = finRef.geometry.attributes.color, d = speciesCol.clone().multiplyScalar(0.45),
@@ -2421,7 +2453,7 @@ function makeFightFishSprite(sp) {
         float e2 = min(m(vUv - vec2(0.100, 0.0)), m(vUv + vec2(0.100, 0.0)));
         float spine = smoothstep(0.10, 0.92, e1);       // the back along the spine catches the sun
         float flank = smoothstep(0.02, 0.85, e2);       // the flanks roll away from it
-        float lit = 0.26 + 1.12 * spine + 0.16 * flank;
+        float lit = 0.30 + 0.86 * spine + 0.14 * flank;
         // along the body: the far end is in the light, the near end falls into the shade
         lit *= mix(0.58, 1.22, smoothstep(0.02, 0.96, vUv.y));
         lit *= (1.0 - vBend * 0.10);
@@ -2433,7 +2465,7 @@ function makeFightFishSprite(sp) {
 
         vec3 c = uColor * lit;
         // depth: tinted toward the water and its contrast eaten away
-        c = mix(c, uWater, 0.06 + uVeil * 0.11);
+        c = mix(c, uWater, 0.03 + uVeil * 0.07);
         c *= 0.84 + surf * 0.32;
         // a pale crest where a ripple passes over the back
         c += uWater * 0.40 * smoothstep(0.74, 1.0, surf) * 0.22;
@@ -2597,9 +2629,13 @@ function fightFishOn() {
   scene.add(g);
   G.fightFish = g;
   G.fishPhase = 0;
+  if (G.fishContact) scene.remove(G.fishContact);
+  G.fishContact = makeFishContact();
+  scene.add(G.fishContact);
 }
 function fightFishOff() {
   if (G.fightFish) { scene.remove(G.fightFish); G.fightFish = null; }
+  if (G.fishContact) { scene.remove(G.fishContact); G.fishContact = null; }
 }
 function hookFish() {
   G.fish = rollSpecies(levelOf(save.xp), bait().luck);
@@ -2811,6 +2847,17 @@ function fightUpdate(dt) {
     ff.material.uniforms.uTime.value = G.fishPhase * 1.2;
     ff.material.uniforms.uOpacity.value = running ? 0.95 : 0.78;
     ff.material.uniforms.uVeil.value = running ? 0.42 : 0.62;
+    if (G.fishContact) {
+      const c = G.fishContact, u = c.userData;
+      c.position.set(ff.position.x - 0.05, 0.02, ff.position.z + 0.14);
+      const pulse = 1 + Math.sin(G.fishPhase * 1.7) * (running ? 0.10 : 0.05);
+      const rad = (running ? 0.95 : 0.72) * pulse;
+      u.foam.scale.setScalar(rad);
+      u.dark.scale.setScalar((running ? 1.05 : 0.85) * pulse);
+      u.foam.material.uniforms.uTime.value = G.fishPhase;
+      u.foam.material.uniforms.uAmp.value = running ? 1.0 : 0.62;
+      u.dark.material.opacity = running ? 0.34 : 0.24;
+    }
     G.wakeT = (G.wakeT || 0) - dt;
     if (G.wakeT <= 0) {
       G.wakeT = running ? 0.055 : 0.14;
