@@ -188,11 +188,12 @@
       uTop: { value: new THREE.Color(0x1c5c9c) },
       uMid: { value: new THREE.Color(0x8dbad8) },
       uBot: { value: new THREE.Color(0xf3e4c6) },
+      uNight: { value: 0 },
       uTime: { value: 0 }
     },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: [
-      'varying vec3 vP; uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uBot; uniform float uTime;',
+      'varying vec3 vP; uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uBot; uniform float uTime; uniform float uNight;',
       'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }',
       'float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);',
       '  return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), f.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), f.x), f.y); }',
@@ -209,6 +210,7 @@
       '    float cov = smoothstep(0.46, 0.82, f * 0.78 + f2 * 0.34);',
       '    cov *= smoothstep(0.015, 0.20, h);',
       '    vec3 cl = mix(vec3(0.66,0.71,0.78), vec3(1.0,0.99,0.96), smoothstep(0.52,0.94,f));',
+      '    cl = mix(cl, cl * vec3(0.26,0.31,0.42), uNight);',
       '    c = mix(c, cl, cov * 0.93);',
       '  }',
       '  gl_FragColor = vec4(c, 1.0);',
@@ -361,7 +363,10 @@
         uSkyLow: { value: new THREE.Color(0xa6c2d6) },
         uSkyHigh: { value: new THREE.Color(0x2f74ad) },
         uHaze: { value: new THREE.Color(0xb9cdd6) },
-        uBob: { value: new THREE.Vector2(0, 0) }, uBobOn: { value: 0 }
+        uBob: { value: new THREE.Vector2(0, 0) }, uBobOn: { value: 0 },
+        uNight: { value: 0 }, uLantern: { value: 0 }, uMoon: { value: new THREE.Color(0xc8dcf6) },
+        uRip: { value: [new THREE.Vector4(-999, -999, -9, 0), new THREE.Vector4(-999, -999, -9, 0),
+                        new THREE.Vector4(-999, -999, -9, 0), new THREE.Vector4(-999, -999, -9, 0)] }
       },
       vertexShader: [
         'uniform float uTime; uniform float uAmp;',
@@ -390,6 +395,7 @@
       fragmentShader: [
         'uniform vec3 uDeep; uniform vec3 uShal; uniform vec3 uSkyLow; uniform vec3 uSkyHigh; uniform vec3 uHaze;',
         'uniform vec3 uSun; uniform float uTime; uniform vec2 uBob; uniform float uBobOn;',
+        'uniform float uNight; uniform float uLantern; uniform vec3 uMoon; uniform vec4 uRip[4];',
         'varying vec3 vW; varying vec3 vN; varying float vH;',
         'void main(){',
         '  vec3 N = normalize(vN);',
@@ -406,7 +412,17 @@
         '  vec2 bp = vW.xz - uBob; float br = length(bp) + 0.0001;',
         '  float ring = sin(br * 6.6 - uTime * 6.2) * exp(-br * 0.42);',
         '  vec2 bdir = bp / br;',
-        '  N = normalize(N + vec3(bdir.x, 0.0, bdir.y) * ring * 0.30 * uBobOn * smoothstep(0.02, 0.35, br));',
+        '  N = normalize(N + vec3(bdir.x, 0.0, bdir.y) * ring * 0.46 * uBobOn * smoothstep(0.02, 0.35, br));',
+        '  for (int ri = 0; ri < 4; ri++) {',
+        '    vec4 rq = uRip[ri];',
+        '    vec2 rv = vW.xz - rq.xy;',
+        '    float rr = length(rv) + 0.0001;',
+        '    float rage = uTime - rq.z;',
+        '    if (rage > 0.0 && rage < 3.0) {',
+        '      float rw = sin(rr * 10.0 - rage * 8.0) * exp(-rr * 2.0) * exp(-rage * 1.35) * rq.w;',
+        '      N = normalize(N + vec3(rv.x / rr, 0.0, rv.y / rr) * rw * 0.42);',
+        '    }',
+        '  }',
 '  float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);',
         '  fres = 0.02 + 0.60 * fres;',
         '  vec3 R = reflect(-V, N);',
@@ -426,8 +442,14 @@
         '  col = mix(col, vec3(0.90, 0.94, 0.95), clamp(foam, 0.0, 1.0) * 0.45);',
         '  float d = length(cameraPosition - vW);',
         '  col = mix(col, uHaze, smoothstep(70.0, 340.0, d) * 0.85);',
+        '  float moonBand = pow(max(dot(N, Hv), 0.0), 9.0);',
+        '  col += uMoon * moonBand * 0.55 * uNight;',
+        '  float lanD = length(vW.xz - vec2(0.0, -1.6));',
+        '  float lan = exp(-lanD * 0.30) * uLantern * (0.88 + 0.12 * sin(uTime * 5.5));',
+        '  col += vec3(1.0, 0.66, 0.34) * lan * (0.16 + 0.42 * fres);',
         '  float a = 0.06 + 0.46 * pow(1.0 - max(dot(N, V), 0.0), 2.4);',
 '  a = clamp(max(a, fres * 0.72) + spec * 1.6 + spark * 1.6 + glit * 0.45, 0.0, 0.72);',
+'  a *= 1.0 - 0.34 * uNight;',
 '  a = mix(a, 1.0, smoothstep(55.0, 240.0, d));',
 '  gl_FragColor = vec4(col, a);',
         '}'
@@ -504,7 +526,8 @@
   var WAT = {
     y: { value: 0.0 },
     col: { value: new THREE.Color(0x0b3b44) },
-    k: { value: 1.0 }
+    k: { value: 1.0 },
+    night: { value: 0 }
   };
   function waterTint(mat) {
     if (!mat) return mat;
@@ -513,19 +536,22 @@
       sh.uniforms.uWY = WAT.y;
       sh.uniforms.uWCol = WAT.col;
       sh.uniforms.uWK = WAT.k;
+      sh.uniforms.uWNight = WAT.night;
       sh.vertexShader = 'varying vec3 vFishW;\n' + sh.vertexShader.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\n  vFishW = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
-      sh.fragmentShader = 'varying vec3 vFishW;\nuniform float uWY;\nuniform vec3 uWCol;\nuniform float uWK;\n' +
+      sh.fragmentShader = 'varying vec3 vFishW;\nuniform float uWY;\nuniform vec3 uWCol;\nuniform float uWK;\nuniform float uWNight;\n' +
         sh.fragmentShader.replace(
           '#include <fog_fragment>',
           'float _fdep = max(0.0, uWY - vFishW.y);\n' +
           'float _fcam = length(cameraPosition - vFishW);\n' +
           'float _fab = 1.0 - exp(-(_fdep * 0.19 + _fcam * 0.019) * uWK);\n' +
-          '_fab = clamp(_fab, 0.0, 0.36);\n' +
+          '_fab = clamp(_fab, 0.0, 0.36) * (1.0 - 0.45 * uWNight);\n' +
           'gl_FragColor.rgb *= 1.0 - 0.07 * min(1.0, _fdep * 0.5);\n' +
           'gl_FragColor.rgb = mix(gl_FragColor.rgb, uWCol, _fab);\n' +
+          'float _rimv = 1.0 - abs(dot(normalize(vNormal), normalize(cameraPosition - vFishW)));\n' +
+          'gl_FragColor.rgb += vec3(0.40, 0.54, 0.72) * pow(max(_rimv, 0.0), 2.0) * 0.85 * uWNight;\n' +
           '#include <fog_fragment>'
         );
     };
@@ -539,24 +565,25 @@
       top: 0x2b4a80, mid: 0x9db0c9, bot: 0xf6d6ad, sky: 0xa8bfd2,
       sunPos: [-150, 42, -430], sunCol: 0xffcfa0, glowCol: 0xffd7b0,
       fog: 0xd2c6ba, hemiSky: 0xd8e4f0, hemiGnd: 0x3b4a42, hemiI: 0.9, dirCol: 0xffd2a6, dirI: 1.05,
-      wDeep: 0x0a2230, wShal: 0x1c4f5e, wSkyLow: 0xd8bda6, wSkyHigh: 0x3d6f9c, wHaze: 0xd6c3b4 },
+      wDeep: 0x0a2230, wShal: 0x1c4f5e, wSkyLow: 0xd8bda6, wSkyHigh: 0x3d6f9c, wHaze: 0xd6c3b4, night: 0.45 },
     { name: 'النهار', h0: 7, h1: 16,
       top: 0x1c5c9c, mid: 0x8dbad8, bot: 0xf3e4c6, sky: 0x8fb6cf,
       sunPos: [-150, 88, -430], sunCol: 0xfff6dc, glowCol: 0xffe9bb,
       fog: 0xc2cfd6, hemiSky: 0xe2eef6, hemiGnd: 0x33453f, hemiI: 1.0, dirCol: 0xfff1da, dirI: 1.25,
-      wDeep: 0x06202a, wShal: 0x11505c, wSkyLow: 0xa6c2d6, wSkyHigh: 0x2f74ad, wHaze: 0xb9cdd6 },
+      wDeep: 0x06202a, wShal: 0x11505c, wSkyLow: 0xa6c2d6, wSkyHigh: 0x2f74ad, wHaze: 0xb9cdd6, night: 0 },
     { name: 'المغرب', h0: 16, h1: 19,
       top: 0x24406f, mid: 0xc98a6a, bot: 0xffb26b, sky: 0xd79a72,
       sunPos: [170, 40, -420], sunCol: 0xffb072, glowCol: 0xff9d5c,
       fog: 0xd7a282, hemiSky: 0xf0c9a8, hemiGnd: 0x4a3a2c, hemiI: 0.85, dirCol: 0xffab68, dirI: 1.15,
-      wDeep: 0x14212e, wShal: 0x2c4a55, wSkyLow: 0xe0a074, wSkyHigh: 0x8a5f7a, wHaze: 0xd8a184 },
+      wDeep: 0x14212e, wShal: 0x2c4a55, wSkyLow: 0xe0a074, wSkyHigh: 0x8a5f7a, wHaze: 0xd8a184, night: 0.30 },
     { name: 'الليل', h0: 19, h1: 4,
       top: 0x081426, mid: 0x1d3450, bot: 0x3d556e, sky: 0x14283c,
-      sunPos: [-150, 26, -430], sunCol: 0xcfd8e8, glowCol: 0xaebfd8,
-      fog: 0x24384c, hemiSky: 0x9fb6cc, hemiGnd: 0x22302c, hemiI: 0.55, dirCol: 0xb9cbe0, dirI: 0.55,
-      wDeep: 0x04121c, wShal: 0x0a2a38, wSkyLow: 0x2d4258, wSkyHigh: 0x0e2137, wHaze: 0x1d3044 }
+      sunPos: [-74, 96, -430], sunCol: 0xf2f6ff, glowCol: 0xc9d8f0,
+      fog: 0x2a4258, hemiSky: 0xb6cce4, hemiGnd: 0x2a3c36, hemiI: 0.80, dirCol: 0xcfdff5, dirI: 0.86,
+      wDeep: 0x0c2634, wShal: 0x1b4e5c, wSkyLow: 0x44638a, wSkyHigh: 0x1a3149, wHaze: 0x22384c, night: 1 }
   ];
   var TOD = null;
+  var NIGHT = 0;
   var _todDim = 1.0;
   function applyTOD() {
     var fm = (location.search || '').match(/tod=(\d+)/);
@@ -568,8 +595,23 @@
       else { if (hr >= q.h0 || hr < q.h1) { p = q; break; } }
     }
     TOD = p;
+    NIGHT = p.night || 0;
     _todDim = Math.pow(Math.max(0.10, Math.min(1.0, p.dirI / 1.25)), 1.6);
-    if (typeof bedMat !== 'undefined' && bedMat) bedMat.uniforms.uAmb.value = _todDim;
+    if (typeof bedMat !== 'undefined' && bedMat) bedMat.uniforms.uAmb.value = _todDim * (1.0 + 0.55 * NIGHT);
+    if (skyMat && skyMat.uniforms.uNight) skyMat.uniforms.uNight.value = NIGHT;
+    if (typeof lanternLight !== 'undefined' && lanternLight) lanternLight.intensity = 0.85 * NIGHT;
+    if (typeof lanternGlow !== 'undefined' && lanternGlow) lanternGlow.material.opacity = 0.70 * NIGHT;
+    if (typeof line !== 'undefined' && line) line.material.opacity = 0.72 + 0.26 * NIGHT;
+    if (typeof floatTopMat !== 'undefined' && floatTopMat) {
+      floatTopMat.emissive.setRGB(0.10 + 0.62 * NIGHT, 0.10 + 0.60 * NIGHT, 0.09 + 0.52 * NIGHT);
+      floatBotMat.emissive.setRGB(0.14 + 0.70 * NIGHT, 0.04 + 0.16 * NIGHT, 0.02 + 0.06 * NIGHT);
+    }
+    if (typeof waterMat !== 'undefined' && waterMat) {
+      waterMat.uniforms.uNight.value = NIGHT;
+      waterMat.uniforms.uLantern.value = NIGHT;
+      farMat.uniforms.uNight.value = NIGHT;
+      farMat.uniforms.uLantern.value = 0.0;
+    }
     skyMat.uniforms.uTop.value.setHex(p.top);
     skyMat.uniforms.uMid.value.setHex(p.mid);
     skyMat.uniforms.uBot.value.setHex(p.bot);
@@ -577,6 +619,9 @@
     scene.fog.color.setHex(p.fog);
     sun.position.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]);
     sun.material.color.setHex(p.sunCol);
+    sun.scale.setScalar(1 + 0.85 * NIGHT);
+    sunGlow.scale.setScalar(1 + 0.95 * NIGHT);
+    sunGlow.material.opacity = 0.20 + 0.40 * NIGHT;
     sunGlow.material.color.setHex(p.glowCol);
     sunGlow.position.copy(sun.position);
     if (typeof light !== 'undefined') { light.color.setHex(p.hemiSky); light.groundColor.setHex(p.hemiGnd); light.intensity = p.hemiI; }
@@ -586,6 +631,8 @@
     waterMat.uniforms.uSkyLow.value.setHex(p.wSkyLow);
     waterMat.uniforms.uSkyHigh.value.setHex(p.wSkyHigh);
     waterMat.uniforms.uHaze.value.setHex(p.wHaze);
+    waterMat.uniforms.uSun.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    farMat.uniforms.uSun.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
     farMat.uniforms.uDeep.value.setHex(p.wDeep);
     farMat.uniforms.uShal.value.setHex(p.wShal);
     farMat.uniforms.uSkyLow.value.setHex(p.wSkyLow);
@@ -835,6 +882,32 @@
   cleat2.position.set(0, 0.075, -1.52);
   boatFg.add(cleat2);
 
+  var revealLight = new THREE.PointLight(0xfff0d8, 0, 16, 2);
+  revealLight.position.set(0.5, 0.9, -0.6);
+  camera.add(revealLight);
+  var lanternLight = new THREE.PointLight(0xffb066, 0, 5.0, 2);
+  lanternLight.position.set(-0.26, 0.22, -1.22);
+  camera.add(lanternLight);
+  var lanternGrp = new THREE.Group();
+  lanternGrp.position.set(-0.26, 0.06, -1.22);
+  var lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0030, 0.062, 6), brassMat);
+  lanternPost.position.y = 0.031;
+  lanternGrp.add(lanternPost);
+  var lanternGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.0135, 0.028, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd9a4, side: THREE.DoubleSide }));
+  lanternGlass.position.y = 0.078;
+  lanternGrp.add(lanternGlass);
+  var lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.012, 10), brassMat);
+  lanternCap.position.y = 0.098;
+  lanternGrp.add(lanternCap);
+  var lanternRim = new THREE.Mesh(new THREE.TorusGeometry(0.0145, 0.0018, 5, 14), brassMat);
+  lanternRim.rotation.x = Math.PI / 2;
+  lanternRim.position.y = 0.063;
+  lanternGrp.add(lanternRim);
+  var lanternGlow = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb877, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  lanternGlow.position.y = 0.078;
+  lanternGrp.add(lanternGlow);
+  boatFg.add(lanternGrp);
+
 
 
   // ---------- fish breaking the surface during the fight ----------
@@ -851,11 +924,19 @@
   var line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf2f7f7, transparent: true, opacity: 0.75 }));
   scene.add(line);
 
-  var floatMesh = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), new THREE.MeshLambertMaterial({ color: 0xe8462f }));
+  var floatTopMat = new THREE.MeshLambertMaterial({ color: 0xf6f3e8, emissive: 0x2a2822 });
+  var floatBotMat = new THREE.MeshLambertMaterial({ color: 0xe23d24, emissive: 0x3a0d05 });
+  var floatMesh = new THREE.Group();
+  var floatTopM = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), floatTopMat);
+  var floatBotM = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), floatBotMat);
+  floatMesh.add(floatTopM); floatMesh.add(floatBotM);
+  var floatStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 6), new THREE.MeshLambertMaterial({ color: 0x2a2a2a }));
+  floatStem.position.y = 0.185;
+  floatMesh.add(floatStem);
   floatMesh.visible = false;
   scene.add(floatMesh);
 
-  var ring = new THREE.Mesh(new THREE.RingGeometry(0.10, 0.16, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, side: THREE.DoubleSide }));
+  var ring = new THREE.Mesh(new THREE.RingGeometry(0.10, 0.132, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.visible = false;
   scene.add(ring);
@@ -1023,6 +1104,7 @@
       bedMat.uniforms.uHaze.value.setHex(L.skyLow);
     }
     WAT.col.value.setHex(L.shal).lerp(new THREE.Color(L.skyLow), 0.42).multiplyScalar(0.42 + 0.60 * _todDim);
+    WAT.night.value = NIGHT;
     for (var sk in SCENE_SETS) SCENE_SETS[sk].visible = (sk === CUR_LOC);
     var isSea = (CUR_LOC === 'alex' || CUR_LOC === 'matrouh' || CUR_LOC === 'sokhna' || CUR_LOC === 'sharm' || CUR_LOC === 'hurghada');
     if (typeof freshDecor !== 'undefined') freshDecor.visible = !isSea;
@@ -1678,7 +1760,7 @@
       if (!o.material) return;
       waterTint(o.material);
       var eb = o.material.userData._emBase;
-      if (eb !== undefined) o.material.emissiveIntensity = eb * (0.28 + 0.72 * _todDim);
+      if (eb !== undefined) o.material.emissiveIntensity = eb * (0.28 + 0.72 * _todDim + 0.30 * NIGHT);
     });
     grp.userData = { body: body, base: body.geometry.attributes.position.array.slice(0), fins: fins, P: P, L: L };
     return grp;
@@ -1818,23 +1900,52 @@
     }
   }
 
+  function drip(x, y, z, n) {
+    for (var i = 0; i < n; i++) {
+      var k = pHead % PCOUNT; pHead++;
+      pPos[k * 3] = x + (Math.random() - 0.5) * 0.45;
+      pPos[k * 3 + 1] = y - Math.random() * 0.30;
+      pPos[k * 3 + 2] = z + (Math.random() - 0.5) * 0.45;
+      pVel[k * 3] = (Math.random() - 0.5) * 0.30;
+      pVel[k * 3 + 1] = -0.35 - Math.random() * 0.85;
+      pVel[k * 3 + 2] = (Math.random() - 0.5) * 0.30;
+      pLife[k] = 0.45 + Math.random() * 0.55;
+    }
+  }
+
   // ---------- ripple rings ----------
+  var ripTex = (function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var cx = cv.getContext('2d');
+    var gr = cx.createRadialGradient(64, 64, 10, 64, 64, 62);
+    gr.addColorStop(0.00, 'rgba(214,242,252,0)');
+    gr.addColorStop(0.52, 'rgba(214,242,252,0)');
+    gr.addColorStop(0.70, 'rgba(222,245,252,0.42)');
+    gr.addColorStop(0.86, 'rgba(198,234,248,0.12)');
+    gr.addColorStop(1.00, 'rgba(198,234,248,0)');
+    cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(cv);
+  })();
+  var ripGeo = new THREE.PlaneGeometry(1, 1);
+  ripGeo.rotateX(-Math.PI / 2);
   var ripples = [];
   for (var rp = 0; rp < 8; rp++) {
-    var rm = new THREE.Mesh(new THREE.RingGeometry(0.10, 0.155, 40), new THREE.MeshBasicMaterial({ color: 0xe6f6fb, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
-    rm.rotation.x = -Math.PI / 2;
+    var rm = new THREE.Mesh(ripGeo, new THREE.MeshBasicMaterial({ map: ripTex, color: 0xbfe6f2, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    rm.position.y = 0.02;
     rm.visible = false;
     scene.add(rm);
     ripples.push({ m: rm, t: 0 });
   }
-  var ripHead = 0;
+  var ripHead = 0, ripSlot = 0;
   function ripple(x, z, scale) {
     var o = ripples[ripHead % ripples.length]; ripHead++;
-    o.m.position.set(x, 0.09, z);
-    o.m.scale.setScalar(0.3 * (scale || 1));
-    o.m.material.opacity = 0.7;
+    o.m.position.set(x, 0.02, z);
+    o.m.scale.setScalar(0.50 * (scale || 1));
+    o.m.material.opacity = 0.30;
     o.m.visible = true;
     o.t = 1.0;
+    var slot = waterMat.uniforms.uRip.value[ripSlot % 4]; ripSlot++;
+    slot.set(x, z, waterMat.uniforms.uTime.value, 0.50 * (scale || 1));
   }
 
   // ---------- sound ----------
@@ -2676,17 +2787,24 @@
         (_msn ? '\n' + _msn : '');
       cardBody.style.whiteSpace = 'pre-line';
       fishSprite.visible = false;
-      splash(floatPos.x, 0.06, floatPos.z, 46, 1.35);
-      ripple(floatPos.x, floatPos.z, 1.5);
-      sfxSplash(1.2); sfxChime(true);
+      ripple(floatPos.x, floatPos.z, 0.85);
+      sfxSplash(0.9); sfxChime(true);
+      S.rv = {
+        t: 0, broke: false, drip: 0,
+        from: (liveFish && liveFish.visible) ? liveFish.position.clone() : floatPos.clone(),
+        yaw: liveFish ? liveFish.rotation.y : 0
+      };
+      var _ddx = -0.40 - S.rv.from.x, _ddz = -8.8 - S.rv.from.z;
+      S.rv.T1 = Math.min(1.30, Math.max(0.45, Math.sqrt(_ddx * _ddx + _ddz * _ddz) * 0.055));
       if (navigator.vibrate) { try { navigator.vibrate([40, 60, 40, 60, 80]); } catch (e) {} }
     } else {
       sfxChime(false);
       cardTitle.textContent = 'السمكة هربت';
       cardBody.textContent = 'الخيط اتقطع أو السمكة سابت';
     }
-    card.classList.add('show');
-    S.state = 'result'; S.resultT = 2.4;
+    revealLight.intensity = 0.2;
+    if (win) { S.cardDelay = (S.rv ? S.rv.T1 : 0.7) + 1.20; } else { card.classList.add('show'); }
+    S.state = 'result'; S.resultT = win ? 4.3 : 2.4;
     refreshHud();
   }
 
@@ -2694,6 +2812,7 @@
     card.classList.remove('show');
     fishSprite.visible = false;
     if (liveFish) liveFish.visible = false;
+    S.rv = null; S.cardDelay = 0; revealLight.intensity = 0;
     S.state = 'idle'; S.tension = 0; S.progress = 0;
     setHint('اضغط وامسك، وسيب عشان ترمي');
   }
@@ -2827,8 +2946,8 @@
       var ease = prog * prog * (3 - 2 * prog);
       floatPos.y = -0.10 - ease * 0.10 + Math.sin(S.t * 14) * 0.02;
       ring.position.set(floatPos.x, 0.03, floatPos.z);
-      ring.scale.setScalar(1 + Math.sin(S.t * 12) * 0.25);
-      ring.material.opacity = 0.45 * (1 - ease * 0.5);
+      ring.scale.setScalar(1 + Math.sin(S.t * 12) * 0.12);
+      ring.material.opacity = 0.20 * (1 - ease * 0.6);
       if (liveFish) {
         var dep0 = S.fishDep || 1.2;
         var fy3 = -dep0 + (dep0 - 0.70) * ease + Math.sin(S.t * 5.2) * 0.035;
@@ -2920,13 +3039,57 @@
 
     if (S.state === 'result') {
       S.resultT -= dt;
-      if (liveFish && liveFish.visible) {
-        var Lr = (S.len || 1.3) * 1.20;
-        liveFish.scale.set(Lr, Lr, Lr);
-        var rx2 = -0.55 + Math.sin(S.t * 0.8) * 0.06, ry2 = 2.15 + Math.sin(S.t * 1.6) * 0.05;
-        liveFish.position.set(rx2, ry2, -5.2);
-        liveFish.rotation.set(Math.sin(S.t * 1.2) * 0.10, 0.35 + Math.sin(S.t * 0.7) * 0.45, Math.sin(S.t * 2.0) * 0.18);
-        swimFish(S.t * 0.9, 0.26);
+      if (S.cardDelay > 0) { S.cardDelay -= dt; if (S.cardDelay <= 0) card.classList.add('show'); }
+      revealLight.intensity += (2.6 - revealLight.intensity) * Math.min(1, dt * 6);
+      var rv = S.rv;
+      if (rv) rv.t += dt;
+      if (rv && liveFish && liveFish.visible) {
+        var tt = rv.t, Lend = (S.len || 1.3) * 1.05;
+        var T1 = rv.T1 || 0.7, T2 = T1 + 0.48, T3 = T2 + 0.77;
+        var pB = { x: -0.40, y: -0.75, z: -8.8 };
+        var pC = { x: -0.48, y: 0.42, z: -9.2 };
+        var pD = { x: -0.42, y: 1.92, z: -7.9 };
+        var px, py, pz;
+        if (tt < T1) {
+          var k0 = tt / T1; k0 = k0 * k0 * (3 - 2 * k0);
+          px = rv.from.x + (pB.x - rv.from.x) * k0;
+          py = rv.from.y + (pB.y - rv.from.y) * k0;
+          pz = rv.from.z + (pB.z - rv.from.z) * k0;
+          var hy = Math.atan2(pB.z - rv.from.z, -(pB.x - rv.from.x));
+          liveFish.scale.set(Lend * 0.92, Lend * 0.92, Lend * 0.92);
+          liveFish.rotation.set(Math.sin(S.t * 1.7) * 0.08, hy, Math.sin(S.t * 2.6) * 0.10);
+          swimFish(S.t * 1.5, 0.28);
+        } else if (tt < T2) {
+          var k1 = (tt - T1) / (T2 - T1); k1 = k1 * k1;
+          px = pB.x + (pC.x - pB.x) * k1;
+          py = pB.y + (pC.y - pB.y) * k1;
+          pz = pB.z + (pC.z - pB.z) * k1;
+          liveFish.scale.set(Lend * 0.95, Lend * 0.95, Lend * 0.95);
+          liveFish.rotation.set(-0.55 - 0.45 * k1, rv.yaw, Math.sin(S.t * 7.0) * 0.22 * (1 - k1));
+          swimFish(S.t * 1.9, 0.34);
+          if (!rv.broke && py > -0.04) {
+            rv.broke = true;
+            splash(px, 0.05, pz, 34, 0.9);
+            ripple(px, pz, 0.7);
+            sfxSplash(0.9);
+            drip(px, 0.12, pz, 16);
+          }
+        } else {
+          var k2 = Math.min(1, (tt - T2) / (T3 - T2)); k2 = k2 * k2 * (3 - 2 * k2);
+          px = pC.x + (pD.x - pC.x) * k2;
+          py = pC.y + (pD.y - pC.y) * k2;
+          pz = pC.z + (pD.z - pC.z) * k2;
+          liveFish.scale.set(Lend, Lend, Lend);
+          liveFish.rotation.set(
+            -1.00 * (1 - k2) + Math.sin(S.t * 1.2) * 0.10 * k2,
+            rv.yaw * (1 - k2) + (0.35 + Math.sin(S.t * 0.7) * 0.45) * k2,
+            Math.sin(S.t * 2.0) * 0.18 * k2
+          );
+          swimFish(S.t * 0.9, 0.26);
+          rv.drip -= dt;
+          if (rv.drip <= 0 && tt < T3 + 1.5) { rv.drip = 0.24; drip(px, py - Lend * 0.12, pz, 3); }
+        }
+        liveFish.position.set(px, py, pz);
       }
       if (S.resultT <= 0) toIdle();
     }
@@ -2995,8 +3158,8 @@
       if (ro.t > 0) {
         ro.t -= dt * 1.05;
         var rk3 = 1.0 - Math.max(0, ro.t);
-        ro.m.scale.setScalar(0.3 + rk3 * 3.6);
-        ro.m.material.opacity = Math.max(0, ro.t) * 0.5;
+        ro.m.scale.setScalar(0.50 + rk3 * 1.85);
+        ro.m.material.opacity = Math.max(0, ro.t) * 0.28;
         if (ro.t <= 0) ro.m.visible = false;
       }
     }
