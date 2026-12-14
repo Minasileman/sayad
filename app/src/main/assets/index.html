@@ -685,11 +685,12 @@
       sh.uniforms.uWCol = WAT.col;
       sh.uniforms.uWK = WAT.k;
       sh.uniforms.uWNight = WAT.night;
+      sh.uniforms.uRimK = { value: (mat.userData && mat.userData._rimK !== undefined) ? mat.userData._rimK : 1.0 };
       sh.vertexShader = 'varying vec3 vFishW;\n' + sh.vertexShader.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\n  vFishW = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
-      sh.fragmentShader = 'varying vec3 vFishW;\nuniform float uWY;\nuniform vec3 uWCol;\nuniform float uWK;\nuniform float uWNight;\n' +
+      sh.fragmentShader = 'varying vec3 vFishW;\nuniform float uWY;\nuniform vec3 uWCol;\nuniform float uWK;\nuniform float uWNight;\nuniform float uRimK;\n' +
         sh.fragmentShader.replace(
           '#include <fog_fragment>',
           'float _fdep = max(0.0, uWY - vFishW.y);\n' +
@@ -699,7 +700,7 @@
           'gl_FragColor.rgb *= 1.0 - 0.07 * min(1.0, _fdep * 0.5);\n' +
           'gl_FragColor.rgb = mix(gl_FragColor.rgb, uWCol, _fab);\n' +
           'float _rimv = 1.0 - abs(dot(normalize(vNormal), normalize(cameraPosition - vFishW)));\n' +
-          'gl_FragColor.rgb += vec3(0.40, 0.54, 0.72) * pow(max(_rimv, 0.0), 2.0) * 0.85 * uWNight;\n' +
+          'gl_FragColor.rgb += vec3(0.40, 0.54, 0.72) * pow(max(_rimv, 0.0), 2.0) * 0.85 * uRimK * uWNight;\n' +
           '#include <fog_fragment>'
         );
     };
@@ -747,6 +748,7 @@
     _todDim = Math.pow(Math.max(0.10, Math.min(1.0, p.dirI / 1.25)), 1.6);
     if (typeof bedMat !== 'undefined' && bedMat) bedMat.uniforms.uAmb.value = _todDim * (1.0 + 0.55 * NIGHT);
     if (skyMat && skyMat.uniforms.uNight) skyMat.uniforms.uNight.value = NIGHT;
+    if (typeof applyFishNight === 'function') applyFishNight();
     if (typeof shoreMat !== 'undefined') {
       var dimK = 1.0 - 0.74 * NIGHT;
       shoreMat.color.setHex(0x6b7350).multiplyScalar(dimK);
@@ -1184,13 +1186,14 @@
   var liveFish = null;
 
   var clickAcc = 0;
-  var rodBend = 0.035;
+  var rodBend = 0.035, rodSide = 0;
   var bendW = [];
   var bendSum = 0;
   for (var bw = 0; bw < rodNodes.length; bw++) { var wv = Math.pow(bw / (rodNodes.length - 1), 2); bendW.push(wv); bendSum += wv; }
 
+  var LINE_N = 14;
   var lineGeo = new THREE.BufferGeometry();
-  lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2), 3));
+  lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * LINE_N), 3));
   var line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf2f7f7, transparent: true, opacity: 0.75 }));
   scene.add(line);
 
@@ -2028,6 +2031,9 @@
 
     grp.traverse(function (o) {
       if (!o.material) return;
+      if (!o.material.userData._baseCol) o.material.userData._baseCol = o.material.color.clone();
+      o.material.userData._rimK = 0.18;
+      FISH_MATS.push(o.material);
       waterTint(o.material);
       var eb = o.material.userData._emBase;
       if (eb !== undefined) o.material.emissiveIntensity = eb * (0.28 + 0.72 * _todDim + 0.30 * NIGHT);
@@ -2037,6 +2043,14 @@
   }
 
   var FISH_MODEL = {};
+  var FISH_MATS = [];
+  function applyFishNight() {
+    var k = 1 - 0.52 * (typeof NIGHT === 'number' ? NIGHT : 0);
+    for (var i = 0; i < FISH_MATS.length; i++) {
+      var mm = FISH_MATS[i];
+      if (mm.userData && mm.userData._baseCol) mm.color.copy(mm.userData._baseCol).multiplyScalar(k);
+    }
+  }
   function getFishModel(idx) {
     if (!FISH_MODEL[idx]) FISH_MODEL[idx] = buildFishModel(idx);
     return FISH_MODEL[idx];
@@ -2098,9 +2112,9 @@
   var schoolFish = [];
   var _schoolLoc = null;
   var SCHOOLS = [
-    { cx: -2.4, cz: -12.6, rad: 2.5, dep: 0.98, sp: 0.150, sc: 0.66, n: 7 },
-    { cx: 2.9, cz: -15.6, rad: 2.9, dep: 1.18, sp: -0.125, sc: 0.70, n: 6 },
-    { cx: -0.6, cz: -19.2, rad: 3.4, dep: 1.38, sp: 0.100, sc: 0.74, n: 6 }
+    { cx: -2.4, cz: -12.6, rad: 1.5, dep: 0.98, sp: 0.150, sc: 0.66, n: 7 },
+    { cx: 2.9, cz: -15.6, rad: 1.7, dep: 1.18, sp: -0.125, sc: 0.70, n: 6 },
+    { cx: -0.6, cz: -19.2, rad: 1.9, dep: 1.38, sp: 0.100, sc: 0.74, n: 6 }
   ];
   function rebuildSchool() {
     if (_schoolLoc === CUR_LOC && schoolFish.length) return;
@@ -2118,13 +2132,14 @@
         var mdl = getFishModel(idx2).clone(true);
         var holder = new THREE.Group();
         holder.add(mdl);
-        var s0 = sc0.sc * (0.86 + Math.random() * 0.30);
+        var s0 = sc0.sc * (0.97 + Math.random() * 0.07);
         mdl.scale.setScalar(s0);
         shoal.add(holder);
         schoolFish.push({
           m: holder, mdl: mdl, sh: makeFishShadow(), s: sc0,
-          a: Math.random() * 6.283, rad: sc0.rad * (0.62 + Math.random() * 0.55),
-          dep: sc0.dep + (Math.random() - 0.5) * 0.45,
+          a: k2 * 0.14 + si2 * 0.5,
+          rad: sc0.rad * (0.88 + Math.random() * 0.10 + (k2 >= sc0.n - 2 ? 0.62 : 0)),
+          dep: sc0.dep + (k2 >= sc0.n - 2 ? 0.30 : (Math.random() - 0.5) * 0.08),
           ph: Math.random() * 6.283, len: s0 * 0.95, yaw: Math.random() * 6.283, roll: 0
         });
       }
@@ -3199,12 +3214,15 @@
     var bendTarget = 0.060 + Math.sin(S.t * 1.15) * 0.012;
     if (S.state === 'charge') bendTarget += 0.09 * (1 - S.power);
     if (casting) bendTarget += 0.15;
-    if (S.state === 'fight') bendTarget += 0.34 + S.tension * 0.52;
+    if (S.state === 'fight') bendTarget += 0.42 + S.tension * 0.78;
     rodBend += (bendTarget - rodBend) * Math.min(1, dt * 7);
+    var sideTarget = 0;
+    if (S.state === 'fight') sideTarget = Math.sin(S.t * 1.35) * (0.03 + 0.10 * S.tension) + (S.surgeK || 0) * (S.surgeDir || 1) * 0.26;
+    rodSide += (sideTarget - rodSide) * Math.min(1, dt * 6);
     for (var bn = 0; bn < rodNodes.length; bn++) {
       var wn = bendW[bn] / bendSum;
       rodNodes[bn].rotation.x = -rodBend * wn;
-      rodNodes[bn].rotation.z = Math.sin(S.t * 1.9 + bn * 0.5) * 0.0018 * (bn / rodNodes.length);
+      rodNodes[bn].rotation.z = rodSide * wn + Math.sin(S.t * 1.9 + bn * 0.5) * 0.0018 * (bn / rodNodes.length);
     }
     var spin = 0;
     if (S.state === 'fight' && S.hold) spin = dt * 8.0;
@@ -3213,6 +3231,8 @@
     else if (S.state === 'wait') spin = dt * 0.35;
     handle.rotation.x += spin;
     rotorGrp.rotation.y += spin * 1.7;
+    if (S.state === 'fight' && !S.hold && S.tension > 0.30) spool.rotation.y -= dt * (0.6 + S.tension * 2.4);
+    else spool.rotation.y += spin * 0.4;
     if (spin > 0) {
       clickAcc += spin;
       if (clickAcc > 0.55) { clickAcc = 0; sfxReelClick(0.048 + Math.random() * 0.012, true); }
@@ -3337,9 +3357,18 @@
       tensFill.style.width = Math.min(100, S.tension * 100) + '%';
       tensFill.style.background = S.tension > 0.86 ? '#ff5a6e' : (S.tension < 0.25 ? '#6ea8ff' : '#5be08a');
       progFill.style.width = (S.progress * 100) + '%';
-      floatPos.x += Math.sin(S.t * 3.1) * dt * (0.4 + 0.9 * stam);
+      S.surgeT = (S.surgeT === undefined ? 1.8 : S.surgeT) - dt;
+      if (S.surgeT <= 0) {
+        S.surgeT = 2.0 + Math.random() * 3.2;
+        S.surgeK = 1.0;
+        S.surgeDir = Math.random() < 0.5 ? -1 : 1;
+        if (S.tension > 0.35) { splash(floatPos.x, 0.05, floatPos.z, 8, 0.42); ripple(floatPos.x, floatPos.z, 0.6); }
+      }
+      S.surgeK = Math.max(0, (S.surgeK || 0) - dt * 0.85);
+      floatPos.x += Math.sin(S.t * 3.1) * dt * (0.4 + 0.9 * stam) + (S.surgeK || 0) * (S.surgeDir || 1) * dt * 1.5;
       floatPos.z += dt * (0.22 + 1.05 * S.progress);
-      floatPos.y = -0.05;
+      var dipK = Math.max(0, Math.min(1, (S.tension - 0.30) / 0.65)) * 0.55 + (S.surgeK || 0) * 0.30;
+      floatPos.y = -0.05 - dipK * 0.42;
 
       var tired = 1 - stam;
       var freq = (4.6 + sp.speed * 0.55) * (0.40 + 0.70 * stam);
@@ -3349,11 +3378,12 @@
       if (liveFish) {
         var fz0 = Math.max(floatPos.z, -8.4);
         var rad0 = 0.90 - 0.32 * S.progress;
-        var ang0 = (S.fishAng || 0) * 1.7 + S.t * (0.85 + sp.speed * 0.075) * (0.55 + 0.85 * stam);
+        var ang0 = (S.fishAng || 0) * 1.7 + S.t * (0.85 + sp.speed * 0.075) * (0.55 + 0.85 * stam)
+                 + (S.surgeK || 0) * (S.surgeDir || 1) * 0.85;
         var lx = floatPos.x + Math.cos(ang0) * rad0;
         var lz = fz0 + Math.sin(ang0) * rad0 * 0.72;
         var dep1 = Math.min(S.fishDep || 1.2, 1.45);
-        var ly = -(dep1 - 0.72 * S.progress) + Math.sin(S.t * (5.0 + sp.speed * 0.45)) * (0.05 + 0.10 * stam);
+        var ly = -(dep1 - 0.95 * S.progress) + Math.sin(S.t * (5.0 + sp.speed * 0.45)) * (0.05 + 0.10 * stam);
         ly -= 0.22 * stam * Math.max(0, jp);
         var minD = -(0.42 + 0.30 * (S.len || 1.2));
         if (ly > minD) ly = minD;
@@ -3366,6 +3396,10 @@
         );
         swimFish(S.t * (freq / 7.4), (0.09 + 0.20 * stam) * (0.7 + 0.5 * Math.min(1, sp.pull / 90)));
         setFishShadow(liveFish.position, S.len || 1.2);
+        if (S.progress > 0.78 && Math.random() < dt * 1.1) {
+          splash(lx, 0.05, lz, 7, 0.45);
+          ripple(lx, lz, 0.55);
+        }
       }
 
       if (jp > 0.66 && !S._splashed) {
@@ -3447,6 +3481,7 @@
       if (S.resultT <= 0) toIdle();
     }
 
+    if (S._fishNightK !== NIGHT) { S._fishNightK = NIGHT; if (typeof applyFishNight === 'function') applyFishNight(); }
     // schools of fish under the surface
     for (var si = 0; si < schoolFish.length; si++) {
       var sq = schoolFish[si], sc1 = sq.s;
@@ -3556,8 +3591,23 @@
     var end = floatMesh.visible ? floatPos : rodTip.clone().add(new THREE.Vector3(0, -1.2, -1.4));
     if (S.state === 'result' && liveFish && liveFish.visible) end = liveFish.position;
     var arr = lineGeo.attributes.position.array;
-    arr[0] = rodTip.x; arr[1] = rodTip.y; arr[2] = rodTip.z;
-    arr[3] = end.x; arr[4] = end.y; arr[5] = end.z;
+    var load = (S.state === 'fight') ? Math.max(S.tension, (S.surgeK || 0) * 0.95) : 0;
+    var sagK = 0.34;
+    if (S.state === 'cast') sagK = 0.26;
+    if (S.state === 'fight') sagK = Math.max(0.015, 0.40 * (1 - Math.min(1, load / 0.90)));
+    if (S.state === 'result') sagK = 0.05;
+    var ldx = end.x - rodTip.x, ldy = end.y - rodTip.y, ldz = end.z - rodTip.z;
+    var span = Math.sqrt(ldx * ldx + ldz * ldz) + 0.001;
+    var bowMax = sagK * Math.min(span, 12.0) * 0.17;
+    var lpx = -ldz / span, lpz = ldx / span;
+    for (var ln2 = 0; ln2 < LINE_N; ln2++) {
+      var lt2 = ln2 / (LINE_N - 1);
+      var bow = bowMax * 4 * lt2 * (1 - lt2);
+      var sway = Math.sin(S.t * 1.7 + lt2 * 2.6) * bow * 0.18;
+      arr[ln2 * 3] = rodTip.x + ldx * lt2 + lpx * (bow + sway);
+      arr[ln2 * 3 + 1] = rodTip.y + ldy * lt2 - bow * 0.55;
+      arr[ln2 * 3 + 2] = rodTip.z + ldz * lt2 + lpz * (bow + sway);
+    }
     lineGeo.attributes.position.needsUpdate = true;
 
     floatMesh.position.copy(floatPos);
