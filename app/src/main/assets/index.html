@@ -344,6 +344,63 @@
   farWater.position.y = -0.05;
   scene.add(farWater);
 
+  // ---------- time of day ----------
+  var TOD_PRESETS = [
+    { name: 'الفجر', h0: 4,  h1: 7,
+      top: 0x2b4a80, mid: 0x9db0c9, bot: 0xf6d6ad, sky: 0xa8bfd2,
+      sunPos: [-150, 42, -430], sunCol: 0xffcfa0, glowCol: 0xffd7b0,
+      fog: 0xd2c6ba, hemiSky: 0xd8e4f0, hemiGnd: 0x3b4a42, hemiI: 0.9, dirCol: 0xffd2a6, dirI: 1.05,
+      wDeep: 0x0a2230, wShal: 0x1c4f5e, wSkyLow: 0xd8bda6, wSkyHigh: 0x3d6f9c, wHaze: 0xd6c3b4 },
+    { name: 'النهار', h0: 7, h1: 16,
+      top: 0x1c5c9c, mid: 0x8dbad8, bot: 0xf3e4c6, sky: 0x8fb6cf,
+      sunPos: [-150, 88, -430], sunCol: 0xfff6dc, glowCol: 0xffe9bb,
+      fog: 0xc2cfd6, hemiSky: 0xe2eef6, hemiGnd: 0x33453f, hemiI: 1.0, dirCol: 0xfff1da, dirI: 1.25,
+      wDeep: 0x06202a, wShal: 0x11505c, wSkyLow: 0xa6c2d6, wSkyHigh: 0x2f74ad, wHaze: 0xb9cdd6 },
+    { name: 'المغرب', h0: 16, h1: 19,
+      top: 0x24406f, mid: 0xc98a6a, bot: 0xffb26b, sky: 0xd79a72,
+      sunPos: [170, 40, -420], sunCol: 0xffb072, glowCol: 0xff9d5c,
+      fog: 0xd7a282, hemiSky: 0xf0c9a8, hemiGnd: 0x4a3a2c, hemiI: 0.85, dirCol: 0xffab68, dirI: 1.15,
+      wDeep: 0x14212e, wShal: 0x2c4a55, wSkyLow: 0xe0a074, wSkyHigh: 0x8a5f7a, wHaze: 0xd8a184 },
+    { name: 'الليل', h0: 19, h1: 4,
+      top: 0x081426, mid: 0x1d3450, bot: 0x3d556e, sky: 0x14283c,
+      sunPos: [-150, 26, -430], sunCol: 0xcfd8e8, glowCol: 0xaebfd8,
+      fog: 0x24384c, hemiSky: 0x9fb6cc, hemiGnd: 0x22302c, hemiI: 0.55, dirCol: 0xb9cbe0, dirI: 0.55,
+      wDeep: 0x04121c, wShal: 0x0a2a38, wSkyLow: 0x2d4258, wSkyHigh: 0x0e2137, wHaze: 0x1d3044 }
+  ];
+  var TOD = null;
+  function applyTOD() {
+    var fm = (location.search || '').match(/tod=(\d+)/);
+    var hr = fm ? parseInt(fm[1], 10) : new Date().getHours();
+    var p = TOD_PRESETS[1];
+    for (var i = 0; i < TOD_PRESETS.length; i++) {
+      var q = TOD_PRESETS[i];
+      if (q.h0 < q.h1) { if (hr >= q.h0 && hr < q.h1) { p = q; break; } }
+      else { if (hr >= q.h0 || hr < q.h1) { p = q; break; } }
+    }
+    TOD = p;
+    skyMat.uniforms.uTop.value.setHex(p.top);
+    skyMat.uniforms.uMid.value.setHex(p.mid);
+    skyMat.uniforms.uBot.value.setHex(p.bot);
+    renderer.setClearColor(p.sky, 1);
+    scene.fog.color.setHex(p.fog);
+    sun.position.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]);
+    sun.material.color.setHex(p.sunCol);
+    sunGlow.material.color.setHex(p.glowCol);
+    sunGlow.position.copy(sun.position);
+    if (typeof light !== 'undefined') { light.color.setHex(p.hemiSky); light.groundColor.setHex(p.hemiGnd); light.intensity = p.hemiI; }
+    if (typeof dir !== 'undefined') { dir.color.setHex(p.dirCol); dir.intensity = p.dirI; }
+    waterMat.uniforms.uDeep.value.setHex(p.wDeep);
+    waterMat.uniforms.uShal.value.setHex(p.wShal);
+    waterMat.uniforms.uSkyLow.value.setHex(p.wSkyLow);
+    waterMat.uniforms.uSkyHigh.value.setHex(p.wSkyHigh);
+    waterMat.uniforms.uHaze.value.setHex(p.wHaze);
+    farMat.uniforms.uDeep.value.setHex(p.wDeep);
+    farMat.uniforms.uShal.value.setHex(p.wShal);
+    farMat.uniforms.uSkyLow.value.setHex(p.wSkyLow);
+    farMat.uniforms.uSkyHigh.value.setHex(p.wSkyHigh);
+    farMat.uniforms.uHaze.value.setHex(p.wHaze);
+  }
+
   // ---------- boat ----------
   var boat = new THREE.Group();
   scene.add(boat);
@@ -1599,6 +1656,7 @@
     requestAnimationFrame(frame);
   }
 
+  applyTOD();
   setHint('اضغط وامسك، وسيب عشان ترمي');
   requestAnimationFrame(frame);
 
