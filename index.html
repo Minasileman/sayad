@@ -20,7 +20,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#123b3f;font-family:
 .coin-ico:after{content:"";position:absolute;inset:4px;border:1.5px solid #a86b1c;border-radius:50%}
 .col{display:flex;flex-direction:column;gap:7px;align-items:flex-start}
 .col.left{align-items:flex-end}
-.sqbtn{width:44px;height:44px;display:grid;place-items:center;font-size:19px;padding:0}
+.sqbtn{width:44px;height:44px;display:grid;place-items:center;font-size:19px;padding:0;position:relative}
+.sqbtn.off svg{opacity:.32}
+.sqbtn.off::after{content:'';position:absolute;left:50%;top:50%;width:24px;height:2.5px;margin:-1.25px 0 0 -12px;background:#241610;border-radius:2px;transform:rotate(-45deg)}
 .sqbtn svg{width:22px;height:22px}
 /* ---------- hint / action ---------- */
 .hintwrap{position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:9px}
@@ -3153,6 +3155,7 @@ function resetToIdle() {
 // ---------------------------------------------------------------------------
 // UI: hud, cards, shop, log, input
 // ---------------------------------------------------------------------------
+const fmtN = n => Number(n).toLocaleString('en-US');
 const elHint = $('hint'), elToast = $('toast'), elPower = $('power'), elPowerFill = $('powerfill');
 const elFight = $('fight'), elNeedle = $('needle'), elDFill = $('dfill'), elFName = $('fname'), elFDist = $('fdist'), elFDanger = $('fdanger');
 const elSheet = $('sheet'), elSheetBody = $('sheetbody'), elLand = $('land'), elLandBody = $('landbody');
@@ -3210,8 +3213,8 @@ function showCatchCard() {
   const el = $('catch');
   $('c-name').textContent = sp.name;
   $('c-len').innerHTML = cm.toFixed(1) + '<small> سم</small>';
-  $('c-coins').textContent = coins;
-  $('c-xp').textContent = xp;
+  $('c-coins').textContent = fmtN(coins);
+  $('c-xp').textContent = fmtN(xp);
   const starEls = $('c-stars').children;
   for (let i = 0; i < starEls.length; i++) starEls[i].className = i < stars ? '' : 'off';
   $('c-note').textContent = isRecord ? 'أثقل ' + sp.name + ' في دفترك' : (rec.n > 1 ? 'الصيدة رقم ' + rec.n + ' من النوع ده' : sp.note);
@@ -3244,33 +3247,35 @@ function renderSheet() {
       const r = save.log[f.id];
       const locked = f.lvl > levelOf(save.xp);
       if (!r && locked) return `<div class="row" style="opacity:.45"><div class="name">؟؟؟</div><div class="meta">مقفولة لحد المستوى ${f.lvl}</div></div>`;
-      return `<div class="row"><div class="name">${f.name}<div class="meta">${f.en} · ${f.note}</div></div>
+      return `<div class="row"><div class="name">${f.name}<div class="meta">${f.note}</div></div>
         <div class="meta" style="text-align:left">${r ? r.n + ' مرة<br>أثقل: ' + r.best.toFixed(2) + ' ك' : 'لسه'}</div></div>`;
     }).join('');
     elSheetBody.innerHTML = `
       <button class="sqbtn xbtn" id="sheet-x">✕</button>
       <h2>دفتر الصياد</h2>
-      <div class="sub">${save.total} سمكة · أثقل واحدة ${save.best.toFixed(2)} كيلو · ${save.coins} جنيه</div>
+      <div class="sub">${save.total} سمكة · أثقل واحدة ${save.best.toFixed(2)} كيلو · ${fmtN(save.coins)} جنيه</div>
       ${rows}`;
   } else {
     const list = shopTab === 'rod' ? RODS : shopTab === 'line' ? LINES : BAITS;
     const owned = shopTab === 'rod' ? save.rod : shopTab === 'line' ? save.line : save.bait;
     const rows = list.map((it, i) => {
-      const isOwned = i <= owned;
-      const canBuy = i === owned + 1 && save.coins >= it.price;
       const desc = shopTab === 'rod' ? `رمية ${Math.round(it.cast * 100)}% · شد ${Math.round(it.tension * 100)}%`
         : shopTab === 'line' ? `تحمّل ${Math.round(it.strength * 100)}%`
           : `سرعة ${Math.round(it.speed * 100)}% · حظ ${Math.round(it.luck * 100)}%`;
+      const action = i === owned
+        ? `<div class="meta" style="color:#4a7a4f">مستخدم</div>`
+        : i < owned
+          ? `<button class="buy" data-use="${shopTab}:${i}">استخدم</button>`
+          : `<button class="buy" data-buy="${shopTab}:${i}" ${save.coins >= it.price ? '' : 'disabled'}>${fmtN(it.price)} ج</button>`;
       return `<div class="row">
         <div class="name">${it.name}<div class="meta">${desc}</div></div>
-        ${isOwned ? `<div class="meta" style="color:#4a7a4f">${i === owned ? 'مستخدم' : '✓'}</div>`
-          : `<button class="buy" data-buy="${shopTab}:${i}" ${canBuy ? '' : 'disabled'}>${it.price} ج</button>`}
+        ${action}
       </div>`;
     }).join('');
     elSheetBody.innerHTML = `
       <button class="sqbtn xbtn" id="sheet-x">✕</button>
       <h2>دكان المعدات</h2>
-      <div class="sub">معاك ${save.coins} جنيه</div>
+      <div class="sub">معاك ${fmtN(save.coins)} جنيه</div>
       <div class="tabs">
         <button data-tab="rod" class="${shopTab === 'rod' ? 'on' : ''}">البوصة</button>
         <button data-tab="line" class="${shopTab === 'line' ? 'on' : ''}">الخيط</button>
@@ -3292,13 +3297,24 @@ function renderSheet() {
     Audio.click();
     toast('اشتريت ' + it.name, 'good');
   });
+  elSheetBody.querySelectorAll('[data-use]').forEach(b => b.onclick = () => {
+    const [tab, idx] = b.dataset.use.split(':');
+    const i = +idx;
+    if (tab === 'rod') save.rod = i; else if (tab === 'line') save.line = i; else save.bait = i;
+    writeSave(); updateHud(); renderSheet();
+    Audio.click();
+  });
 }
 $('btn-log').onclick = () => { Audio.click(); openSheet('log'); };
 $('btn-shop').onclick = () => { Audio.click(); openSheet('shop'); };
+function syncSoundBtn() { $('btn-snd').classList.toggle('off', !!Audio.muted); }
+try { if (localStorage.getItem('sayad_mute') === '1' && !Audio.muted) Audio.toggleMute(); } catch (e) { }
 $('btn-snd').onclick = () => {
   const m = Audio.toggleMute();
-  $('btn-snd').textContent = m ? '🔇' : '🔊';
+  try { localStorage.setItem('sayad_mute', m ? '1' : '0'); } catch (e) { }
+  syncSoundBtn();
 };
+syncSoundBtn();
 
 // ---------------------------------------------------------------------------
 // input: one gesture for everything
@@ -3306,7 +3322,7 @@ $('btn-snd').onclick = () => {
 function pressStart() {
   Audio.init(); Audio.resume();
   if (G.state === 'idle') { startCharge(); return; }
-  if (G.state === 'waiting') { missBite('استعجلت… السمكة خافت وهربت'); return; }
+  if (G.state === 'waiting') { if (G.t < 0.9) return; missBite('استعجلت… السمكة خافت وهربت'); return; }
   if (G.state === 'nibble') { missBite('استعجلت! السمكة سابت الطعم'); return; }
   if (G.state === 'bite') {
     if (G.t >= G.biteGrace) hookFish();
@@ -3330,7 +3346,10 @@ window.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Ar
 // ---------------------------------------------------------------------------
 // hud tick
 // ---------------------------------------------------------------------------
+let lastLevel = -1;
 function hudTick(dt) {
+  const lv = levelOf(save.xp);
+  if (lv !== lastLevel) { lastLevel = lv; $('level').textContent = LEVEL_NAMES[Math.min(LEVEL_NAMES.length - 1, lv - 1)]; }
   // cast power
   const showPower = G.state === 'charging';
   elPower.classList.toggle('on', showPower);
