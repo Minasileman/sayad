@@ -257,6 +257,7 @@
   bank.position.set(0, 0.1, -205);
   scene.add(bank);
 
+  var reedMat = new THREE.MeshLambertMaterial({ color: 0x5e7a35, side: THREE.DoubleSide });
   var trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
   var leafMat = new THREE.MeshLambertMaterial({ color: 0x33523a, flatShading: true });
   var leafMat2 = new THREE.MeshLambertMaterial({ color: 0x3f6042, flatShading: true });
@@ -283,51 +284,140 @@
   pineGroup.visible = false;
 
   // ---------- Egyptian shoreline scenery (palms + reeds), shown by location ----------
-  var palmTrunkMat = new THREE.MeshLambertMaterial({ color: 0x6b5334, flatShading: true });
-  var palmLeafMat = new THREE.MeshLambertMaterial({ color: 0x2f6b34, flatShading: true, side: THREE.DoubleSide });
-  var reedMat = new THREE.MeshLambertMaterial({ color: 0x5e7a35, flatShading: true });
-  function makePalm(x, z, sc) {
-    var g = new THREE.Group();
-    var tr = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.24, 4.4, 6), palmTrunkMat);
-    tr.position.y = 2.2;
-    tr.rotation.z = (Math.random() - 0.5) * 0.22;
-    g.add(tr);
-    for (var f = 0; f < 8; f++) {
-      var fr = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.06, 2.3), palmLeafMat);
-      fr.position.set(0, 4.35, 0);
-      fr.rotation.y = f / 8 * Math.PI * 2 + Math.random() * 0.3;
-      fr.rotation.x = -0.30 - Math.random() * 0.28;
-      fr.translateZ(1.15);
-      g.add(fr);
+  var palmTrunkTex = (function () {
+    var cv = document.createElement('canvas'); cv.width = 32; cv.height = 256;
+    var g = cv.getContext('2d');
+    g.fillStyle = '#8a7050'; g.fillRect(0, 0, 32, 256);
+    for (var y = 0; y < 256; y += 6) {
+      var t = 0.80 + Math.random() * 0.30;
+      g.fillStyle = 'rgba(' + Math.floor(126 * t) + ',' + Math.floor(102 * t) + ',' + Math.floor(70 * t) + ',1)';
+      g.fillRect(0, y, 32, 4);
+      g.fillStyle = 'rgba(52,38,22,0.55)';
+      g.fillRect(0, y + 4, 32, 2);
     }
+    var tx = new THREE.CanvasTexture(cv);
+    tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+    tx.repeat.set(1, 1);
+    return tx;
+  })();
+  var palmTrunkMat = new THREE.MeshLambertMaterial({ map: palmTrunkTex, color: 0xb09472 });
+  var palmLeafMat = new THREE.MeshLambertMaterial({ color: 0x40763a, side: THREE.DoubleSide });
+  var palmCrowns = [];
+
+  function frondArrays(len, droop, wid, N) {
+    var pos = [], idx = [];
+    for (var i = 0; i <= N; i++) {
+      var t = i / N;
+      var x = len * t;
+      var y = Math.sin(t * 1.32) * len * 0.26 - Math.pow(t, 2.3) * droop * len;
+      var w = wid * Math.sin(Math.min(1, t * 1.22) * Math.PI * 0.94);
+      var ser = (i % 2 === 0) ? 1.0 : 0.44;
+      var ww = Math.max(0.008, w * ser);
+      pos.push(x, y - ww * 0.32, ww, x, y, 0, x, y - ww * 0.32, -ww);
+    }
+    for (var k = 0; k < N; k++) {
+      var a = k * 3, b = (k + 1) * 3;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+      idx.push(a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    }
+    return { pos: pos, idx: idx };
+  }
+
+  function makePalm(x, z, sc, seed) {
+    var g = new THREE.Group();
+    var h = 4.0 + (seed % 7) * 0.30;
+    var lean = (((seed * 37) % 100) / 100 - 0.5) * 0.95;
+    var pts = [];
+    for (var i = 0; i <= 5; i++) {
+      var t = i / 5;
+      pts.push(new THREE.Vector3(lean * Math.pow(t, 1.9), t * h, Math.sin(seed * 0.7 + t * 2.2) * 0.12));
+    }
+    var curve = new THREE.CatmullRomCurve3(pts);
+    var trunk = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.19, 7, false), palmTrunkMat);
+    g.add(trunk);
+    var flare = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.40, 0.55, 8), palmTrunkMat);
+    flare.position.y = 0.26;
+    g.add(flare);
+
+    var crown = new THREE.Group();
+    crown.position.copy(curve.getPoint(1));
+    var nF = 9 + (seed % 4);
+    var posArr = [], idxArr = [], base = 0;
+    for (var f = 0; f < nF; f++) {
+      var ang = f / nF * Math.PI * 2 + (seed % 5) * 0.17;
+      var pitch = -0.08 - ((f * 7 + seed) % 10) / 10 * 0.62;
+      var flen = 1.85 + ((f * 3 + seed) % 7) / 7 * 0.85;
+      var fa = frondArrays(flen, 0.95, 0.30, 14);
+      var ca = Math.cos(ang), sa = Math.sin(ang), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      for (var i2 = 0; i2 < fa.pos.length; i2 += 3) {
+        var vx = fa.pos[i2], vy = fa.pos[i2 + 1], vz = fa.pos[i2 + 2];
+        var x1 = vx * cp - vy * sp, y1 = vx * sp + vy * cp;
+        posArr.push(x1 * ca + vz * sa, y1, -x1 * sa + vz * ca);
+      }
+      for (var j = 0; j < fa.idx.length; j++) idxArr.push(fa.idx[j] + base);
+      base += fa.pos.length / 3;
+    }
+    var fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    fg.setIndex(idxArr);
+    fg.computeVertexNormals();
+    crown.add(new THREE.Mesh(fg, palmLeafMat));
+    g.add(crown);
+    palmCrowns.push({ c: crown, ph: seed * 1.7 });
+
     g.position.set(x, 0, z);
     g.scale.setScalar(sc);
     return g;
   }
-  function makeReeds(x, z, n, spread) {
-    var g = new THREE.Group();
-    for (var i = 0; i < n; i++) {
-      var h = 1.1 + Math.random() * 1.5;
-      var r = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.035, h, 4), reedMat);
-      r.position.set(x + (Math.random() - 0.5) * spread, h / 2, z + (Math.random() - 0.5) * spread * 0.5);
-      r.rotation.z = (Math.random() - 0.5) * 0.22;
-      g.add(r);
+
+  function reedMesh(x, z, n, spread) {
+    var posArr = [], idxArr = [], base = 0;
+    var clumps = Math.max(2, Math.round(n / 9));
+    for (var c = 0; c < clumps; c++) {
+      var cx0 = x + (Math.random() - 0.5) * spread;
+      var cz0 = z + (Math.random() - 0.5) * spread * 0.5;
+      var k = 6 + Math.floor(Math.random() * 7);
+      for (var i = 0; i < k; i++) {
+        var h = 0.75 + Math.random() * 1.9;
+        var ang = Math.random() * 6.283;
+        var lean = 0.10 + Math.random() * 0.38;
+        var bx = cx0 + (Math.random() - 0.5) * 0.55;
+        var bz = cz0 + (Math.random() - 0.5) * 0.55;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+        var start = base, N = 4, w0 = 0.055;
+        for (var q = 0; q <= N; q++) {
+          var t = q / N, bend = lean * t * t, w = w0 * (1 - t * 0.92);
+          var px = bx + bend * ca, pz = bz + bend * sa;
+          posArr.push(px - w * sa, h * t, pz + w * ca, px + w * sa, h * t, pz - w * ca);
+        }
+        for (var q2 = 0; q2 < N; q2++) {
+          var a = start + q2 * 2, b = start + (q2 + 1) * 2;
+          idxArr.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+        base = start + (N + 1) * 2;
+      }
     }
-    return g;
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, reedMat);
   }
+
   var SCENE_SETS = { canal: new THREE.Group(), nile: new THREE.Group(), nasser: new THREE.Group() };
   (function () {
-    for (var i = 0; i < 9; i++) SCENE_SETS.canal.add(makePalm(-26 + i * 6.5, -60 - Math.random() * 16, 0.9 + Math.random() * 0.4));
-    SCENE_SETS.canal.add(makeReeds(-9, -34, 60, 16));
-    SCENE_SETS.canal.add(makeReeds(11, -40, 60, 16));
-    for (var j = 0; j < 11; j++) SCENE_SETS.nile.add(makePalm(-34 + j * 6.8, -66 - Math.random() * 14, 1.0 + Math.random() * 0.5));
-    SCENE_SETS.nile.add(makeReeds(-14, -42, 50, 18));
-    SCENE_SETS.nile.add(makeReeds(15, -46, 50, 18));
-    for (var k = 0; k < 6; k++) SCENE_SETS.nasser.add(makePalm(-30 + k * 12, -72 - Math.random() * 12, 0.9 + Math.random() * 0.35));
+    var sd = 1;
+    for (var i = 0; i < 9; i++) SCENE_SETS.canal.add(makePalm(-26 + i * 6.5, -60 - Math.random() * 16, 0.9 + Math.random() * 0.4, sd++));
+    SCENE_SETS.canal.add(reedMesh(-9, -34, 60, 16));
+    SCENE_SETS.canal.add(reedMesh(11, -40, 60, 16));
+    for (var j = 0; j < 11; j++) SCENE_SETS.nile.add(makePalm(-34 + j * 6.8, -66 - Math.random() * 14, 1.0 + Math.random() * 0.5, sd++));
+    SCENE_SETS.nile.add(reedMesh(-14, -42, 50, 18));
+    SCENE_SETS.nile.add(reedMesh(15, -46, 50, 18));
+    for (var k = 0; k < 6; k++) SCENE_SETS.nasser.add(makePalm(-30 + k * 12, -72 - Math.random() * 12, 0.9 + Math.random() * 0.35, sd++));
     for (var key in SCENE_SETS) { SCENE_SETS[key].visible = false; scene.add(SCENE_SETS[key]); }
   })();
 
-  var rockMat = new THREE.MeshLambertMaterial({ color: 0x7b7d76, flatShading: true });
+    var rockMat = new THREE.MeshLambertMaterial({ color: 0x7b7d76, flatShading: true });
   for (var ri = 0; ri < 26; ri++) {
     var rk = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + Math.random() * 1.3, 0), rockMat);
     rk.position.set(-120 + Math.random() * 240, 0.2 + Math.random() * 0.5, -168 - Math.random() * 6);
@@ -336,13 +426,9 @@
     scene.add(rk);
   }
 
-  var reedMat = new THREE.MeshLambertMaterial({ color: 0x5c7040, side: THREE.DoubleSide });
   var freshReeds = new THREE.Group(); scene.add(freshReeds);
-  for (var di = 0; di < 90; di++) {
-    var rd = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 2.6 + Math.random() * 1.8), reedMat);
-    rd.position.set(-150 + Math.random() * 300, 1.1, -160 - Math.random() * 9);
-    rd.rotation.y = Math.random() * 3.14;
-    freshReeds.add(rd);
+  for (var di = 0; di < 34; di++) {
+    freshReeds.add(reedMesh(-150 + Math.random() * 300, -160 - Math.random() * 9, 26, 6));
   }
 
   var light = new THREE.HemisphereLight(0xe2eef6, 0x33453f, 1.0);
@@ -819,67 +905,174 @@
     return tex;
   }
   var woodTex = makeWoodTex();
-  var woodMat = new THREE.MeshPhongMaterial({ color: 0xd8c3a2, map: woodTex, shininess: 22, specular: 0x3a2c18 });
-  var woodDark = new THREE.MeshPhongMaterial({ color: 0x150e06, shininess: 8, specular: 0x1a1208 });
+  var woodMat = new THREE.MeshPhongMaterial({ color: 0xa98b68, map: woodTex, shininess: 14, specular: 0x2c2218 });
+  var woodDark = new THREE.MeshPhongMaterial({ color: 0x1b1209, shininess: 6, specular: 0x140e06 });
   var brassMat = new THREE.MeshPhongMaterial({ color: 0x8e7038, shininess: 190, specular: 0xfff0c8 });
+  var oarMat = new THREE.MeshPhongMaterial({ color: 0x6b4f33, map: woodTex, shininess: 12, specular: 0x231a10 });
+  var deckMat = new THREE.MeshPhongMaterial({ color: 0x9a7a55, map: woodTex, shininess: 9, specular: 0x271e14 });
 
   var boatFg = new THREE.Group();
-  boatFg.position.y = -0.80;
+  boatFg.position.set(0, -0.60, -0.55);
+  boatFg.scale.setScalar(0.82);
   camera.add(boatFg);
 
+  // gunwale outline, same footprint as before: bow at -z, open stern behind the camera
+  var HULL = [
+    [-0.86, 0.62], [-0.84, 0.06], [-0.79, -0.50], [-0.64, -1.00],
+    [-0.45, -1.42], [-0.24, -1.70], [0.0, -1.84],
+    [0.24, -1.70], [0.45, -1.42], [0.64, -1.00], [0.79, -0.50], [0.84, 0.06], [0.86, 0.62]
+  ];
+
+  function hullBand(yTop, yBot, inset, mat, uScale, vRep) {
+    var pos = [], uv = [], idx = [], arc = 0;
+    for (var i = 0; i < HULL.length; i++) {
+      var x = HULL[i][0], z = HULL[i][1];
+      if (i > 0) {
+        var dx = x - HULL[i - 1][0], dz = z - HULL[i - 1][1];
+        arc += Math.sqrt(dx * dx + dz * dz);
+      }
+      pos.push(x, yTop, z);
+      pos.push(x * inset, yBot, z * inset);
+      uv.push(arc * uScale, 0);
+      uv.push(arc * uScale, vRep);
+    }
+    for (var k = 0; k < HULL.length - 1; k++) {
+      var a = k * 2, b = (k + 1) * 2;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    var m = new THREE.Mesh(g, mat);
+    m.material.side = THREE.DoubleSide;
+    return m;
+  }
+
+  // outer hull, inner hull sides and a weathered paint band
+  var hullMat = new THREE.MeshPhongMaterial({ color: 0x8d6f4e, map: woodTex, shininess: 8, specular: 0x1d1710, side: THREE.DoubleSide });
+  boatFg.add(hullBand(0.17, -0.74, 0.86, hullMat, 0.85, 2.6));
+  var innerMat = new THREE.MeshPhongMaterial({ color: 0x7d6244, map: woodTex, shininess: 6, specular: 0x1a140e, side: THREE.DoubleSide });
+  boatFg.add(hullBand(0.17, 0.0, 0.84, innerMat, 0.75, 1.4));
+  var paintMat = new THREE.MeshPhongMaterial({ color: 0x9fb6b0, shininess: 26, specular: 0x556060, side: THREE.DoubleSide });
+  boatFg.add(hullBand(0.04, -0.09, 0.875, paintMat, 0.85, 0.45));
+
+  // deck
   var bowShape = new THREE.Shape();
-  bowShape.moveTo(-0.82, 0.55);
-  bowShape.lineTo(-0.80, 0.0);
-  bowShape.lineTo(-0.70, -0.55);
-  bowShape.lineTo(-0.52, -1.05);
-  bowShape.lineTo(-0.30, -1.50);
-  bowShape.lineTo(0.0, -1.82);
-  bowShape.lineTo(0.30, -1.50);
-  bowShape.lineTo(0.52, -1.05);
-  bowShape.lineTo(0.70, -0.55);
-  bowShape.lineTo(0.80, 0.0);
-  bowShape.lineTo(0.82, 0.55);
+  bowShape.moveTo(HULL[0][0] * 0.84, HULL[0][1]);
+  for (var hi = 1; hi < HULL.length; hi++) bowShape.lineTo(HULL[hi][0] * 0.84, HULL[hi][1]);
   bowShape.closePath();
-  var deckGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.13, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.022, bevelSegments: 2 });
+  var deckGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 });
   deckGeo.rotateX(Math.PI / 2);
-  var deck = new THREE.Mesh(deckGeo, woodMat);
+  var dp = deckGeo.attributes.position, duv = deckGeo.attributes.uv;
+  for (var dvi = 0; dvi < dp.count; dvi++) {
+    duv.setXY(dvi, (dp.getX(dvi) + 0.92) * 0.82, dp.getZ(dvi) * 0.80);
+  }
+  duv.needsUpdate = true;
+  var deck = new THREE.Mesh(deckGeo, deckMat);
+  deck.position.y = 0.0;
   boatFg.add(deck);
 
-  function seam(x0, x1, len) {
+  function seam(x0, x1, len, w) {
     var pts = [];
     for (var i = 0; i <= 8; i++) {
       var t = i / 8;
-      pts.push(new THREE.Vector3(x0 + (x1 - x0) * t * t, 0.006, -t * len));
+      pts.push(new THREE.Vector3(x0 + (x1 - x0) * t * t, 0.012, -t * len));
     }
     var c = new THREE.CatmullRomCurve3(pts);
-    return new THREE.Mesh(new THREE.TubeGeometry(c, 26, 0.012, 5, false), woodDark);
+    return new THREE.Mesh(new THREE.TubeGeometry(c, 22, w || 0.007, 4, false), woodDark);
   }
-  boatFg.add(seam(-0.60, -0.13, 1.50));
-  boatFg.add(seam(-0.30, -0.06, 1.72));
-  boatFg.add(seam(0.00, 0.00, 1.80));
-  boatFg.add(seam(0.30, 0.06, 1.72));
-  boatFg.add(seam(0.60, 0.13, 1.50));
+  boatFg.add(seam(-0.50, -0.09, 1.36));
+  boatFg.add(seam(-0.28, -0.03, 1.52));
+  boatFg.add(seam(-0.05, 0.02, 1.60));
+  boatFg.add(seam(0.19, 0.05, 1.52));
+  boatFg.add(seam(0.43, 0.09, 1.36));
 
-  function rail(sx) {
-    var pts = [];
-    for (var i = 0; i <= 10; i++) {
-      var t = i / 10;
-      var x = sx * (0.82 - 0.82 * t * t * 0.98);
-      var z = -t * 1.82;
-      pts.push(new THREE.Vector3(x, 0.02, z));
-    }
-    var c = new THREE.CatmullRomCurve3(pts);
-    return new THREE.Mesh(new THREE.TubeGeometry(c, 30, 0.045, 7, false), woodMat);
+  // gunwale rail along the top edge
+  var railPts = [];
+  for (var rp2 = 0; rp2 < HULL.length; rp2++) railPts.push(new THREE.Vector3(HULL[rp2][0], 0.18, HULL[rp2][1]));
+  var railCurve = new THREE.CatmullRomCurve3(railPts);
+  boatFg.add(new THREE.Mesh(new THREE.TubeGeometry(railCurve, 52, 0.042, 6, false), woodMat));
+
+  // raised pointed bow: stem plank on the outside, brass cap
+  var stem = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.72, 0.05), woodMat);
+  stem.position.set(0, -0.16, -1.865);
+  stem.rotation.x = -0.10;
+  boatFg.add(stem);
+  var stemHead = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.035, 0.075), brassMat);
+  stemHead.position.set(0, 0.205, -1.868);
+  boatFg.add(stemHead);
+
+  // thwart bench across the boat
+  var bench = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.05, 0.24), woodMat);
+  bench.position.set(0, 0.30, -1.24);
+  boatFg.add(bench);
+  var benchLegL = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.30, 0.13), oarMat);
+  benchLegL.position.set(-0.34, 0.15, -1.24);
+  boatFg.add(benchLegL);
+  var benchLegR = benchLegL.clone();
+  benchLegR.position.x = 0.36;
+  boatFg.add(benchLegR);
+
+  // oars laid along the deck
+  function oar(sx, ang) {
+    var g = new THREE.Group();
+    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 1.00, 7), oarMat);
+    shaft.rotation.z = Math.PI / 2;
+    g.add(shaft);
+    var blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.014, 0.075), oarMat);
+    blade.position.set(-0.86, 0, 0);
+    g.add(blade);
+    var grip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.12, 7), woodDark);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(0.75, 0, 0);
+    g.add(grip);
+    g.position.set(sx, 0.05, -1.52);
+    g.rotation.y = ang;
+    return g;
   }
-  boatFg.add(rail(-1));
-  boatFg.add(rail(1));
+  boatFg.add(oar(-0.42, 0.05));
+  boatFg.add(oar(0.40, -0.05));
 
+  // coiled rope
+  var ropeMat = new THREE.MeshLambertMaterial({ color: 0x9c8455 });
+  for (var rc = 0; rc < 3; rc++) {
+    var coil = new THREE.Mesh(new THREE.TorusGeometry(0.060 - rc * 0.007, 0.009, 5, 18), ropeMat);
+    coil.rotation.x = -Math.PI / 2;
+    coil.position.set(-0.30, 0.045 + rc * 0.013, -1.14);
+    boatFg.add(coil);
+  }
+  var ropeTail = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.30, 5), ropeMat);
+  ropeTail.rotation.set(Math.PI / 2, 0, 0.5);
+  ropeTail.position.set(-0.14, 0.035, -0.92);
+  boatFg.add(ropeTail);
+
+  // loose gear on the deck
+  var bucketMat = new THREE.MeshPhongMaterial({ color: 0x6d7679, shininess: 26, specular: 0x9aa6a8 });
+  var bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.053, 0.10, 12, 1, true), bucketMat);
+  bucket.position.set(0.34, 0.075, -1.20);
+  boatFg.add(bucket);
+  var bucketBase = new THREE.Mesh(new THREE.CircleGeometry(0.053, 12), bucketMat);
+  bucketBase.rotation.x = -Math.PI / 2;
+  bucketBase.position.set(0.34, 0.008, -1.20);
+  boatFg.add(bucketBase);
+  var crate = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.10, 0.14), oarMat);
+  crate.position.set(0.24, 0.075, -1.60);
+  crate.rotation.y = 0.28;
+  boatFg.add(crate);
+  var crateEdge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.014, 0.15), woodMat);
+  crateEdge.position.set(0.24, 0.145, -1.60);
+  crateEdge.rotation.y = 0.28;
+  boatFg.add(crateEdge);
+
+    // cleats
   var cleat = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.05), brassMat);
-  cleat.position.set(0, 0.06, -1.52);
+  cleat.position.set(0, 0.20, -1.52);
   boatFg.add(cleat);
   var cleat2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.17, 10), brassMat);
   cleat2.rotation.z = Math.PI / 2;
-  cleat2.position.set(0, 0.075, -1.52);
+  cleat2.position.set(0, 0.215, -1.52);
   boatFg.add(cleat2);
 
   var revealLight = new THREE.PointLight(0xfff0d8, 0, 16, 2);
@@ -2846,6 +3039,11 @@
     skyMat.uniforms.uTime.value = S.t;
     farMat.uniforms.uTime.value = S.t;
     bedMat.uniforms.uTime.value = S.t;
+    for (var pw = 0; pw < palmCrowns.length; pw++) {
+      var pcw = palmCrowns[pw];
+      pcw.c.rotation.z = Math.sin(S.t * 0.55 + pcw.ph) * 0.035;
+      pcw.c.rotation.x = Math.cos(S.t * 0.47 + pcw.ph * 1.3) * 0.026;
+    }
 
     // rod bend + reel spin
     var bendTarget = 0.060 + Math.sin(S.t * 1.15) * 0.012;
@@ -2894,13 +3092,18 @@
     camera.rotation.x = -0.045 - 0.055 * S.camK;
     camera.rotation.z = Math.sin(S.t * 0.9) * 0.006;
     boat.position.y = Math.sin(S.t * 1.4) * 0.05;
-    boatFg.position.y = -0.80 + 0.58 * (S.camK || 0);
+    boatFg.position.y = -0.92 + 0.58 * (S.camK || 0);
     boat.rotation.z = Math.sin(S.t * 1.1) * 0.012;
     if (S.view === 'top') {
       var vtx = floatMesh.visible ? floatPos.x : 0, vtz = floatMesh.visible ? floatPos.z : -12;
       camera.position.set(vtx + 0.15, 6.4, vtz + 2.4);
       camera.lookAt(vtx, -1.7, vtz);
       rod.visible = false; boatFg.visible = false;
+    } else if (S.view === 'deck') {
+      camera.position.set(0.0, 1.62, 0.0);
+      camera.rotation.x = -0.92; camera.rotation.z = 0;
+      boatFg.position.set(0, -0.42, 0.20);
+      rod.visible = false; boatFg.visible = true;
     } else if (S.view === 'side') {
       var vsx = floatMesh.visible ? floatPos.x : 0, vsz = floatMesh.visible ? floatPos.z : -12;
       camera.position.set(vsx + 2.4, 0.85, vsz + 3.4);
