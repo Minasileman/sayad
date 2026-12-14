@@ -33,11 +33,22 @@
   #gearBtn{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:16px;pointer-events:auto;
     padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.28);
     background:rgba(6,20,26,.55);color:#fff;font-size:14px;font-weight:700}
-  #shop{position:fixed;inset:0;z-index:5;background:rgba(4,12,16,.94);
+  #shop,#album{position:fixed;inset:0;z-index:5;background:rgba(4,12,16,.985);
     display:flex;flex-direction:column;opacity:0;pointer-events:none;transition:opacity .25s}
-  #shop.show{opacity:1;pointer-events:auto}
-  #shopHead{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  #shop.show,#album.show{opacity:1;pointer-events:auto}
+  #shopHead,#albumHead{display:flex;align-items:center;justify-content:space-between;gap:10px;
     padding:calc(env(safe-area-inset-top) + 16px) 20px 10px}
+  #logBtn{position:absolute;top:calc(env(safe-area-inset-top) + 58px);left:16px;pointer-events:auto;
+    padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.28);
+    background:rgba(6,20,26,.55);color:#fff;font-size:14px;font-weight:700}
+  #albumBody{flex:1;overflow-y:auto;padding:6px 16px 40px;-webkit-overflow-scrolling:touch}
+  .fr{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:11px 14px;border-radius:14px;margin-bottom:7px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+  .fr.lock{opacity:.35}
+  .fr .nm{font-size:14.5px;font-weight:700}
+  .fr .st{font-size:11.5px;opacity:.6;margin-top:3px}
+  .fr .rt{font-size:12.5px;font-weight:800;color:#7fe0ff;text-align:left}
   #shopHead h2{font-size:18px;font-weight:800}
   #coins{font-size:14px;font-weight:700;color:#ffd45e}
   #shopBody{flex:1;overflow-y:auto;padding:6px 16px 40px;-webkit-overflow-scrolling:touch}
@@ -70,6 +81,7 @@
 <div id="hud">
   <div id="top"><div id="caught"></div><div id="best"></div></div>
   <button id="gearBtn">العدة</button>
+  <button id="logBtn">سجل الأسماك</button>
   <div id="hint"></div>
   <div class="bar" id="powerWrap"><i id="powerFill"></i></div>
   <div class="bar" id="tensWrap"><i id="tensFill"></i></div>
@@ -78,6 +90,10 @@
 <div id="shop">
   <div id="shopHead"><h2>العدة</h2><div id="coins"></div><button id="closeShop">×</button></div>
   <div id="shopBody"></div>
+</div>
+<div id="album">
+  <div id="albumHead"><h2>سجل الأسماك</h2><button id="closeAlbum">×</button></div>
+  <div id="albumBody"></div>
 </div>
 <div id="card">
   <div id="cardTitle"></div>
@@ -966,6 +982,48 @@
       whirr = { g: g, bp: bp };
     } catch (e) { whirr = null; }
   }
+  var amb = false;
+  function sfxBird() {
+    if (!AC) return;
+    var t0 = AC.currentTime;
+    var n = 2 + Math.floor(Math.random() * 3);
+    for (var i = 0; i < n; i++) {
+      var o = AC.createOscillator(); o.type = 'sine';
+      var f0 = 2100 + Math.random() * 1500;
+      var st = t0 + i * 0.10;
+      o.frequency.setValueAtTime(f0, st);
+      o.frequency.exponentialRampToValueAtTime(f0 * 1.35, st + 0.05);
+      var g = AC.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.018, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.09);
+      o.connect(g); g.connect(MG);
+      o.start(st); o.stop(st + 0.11);
+    }
+  }
+  function ambInit() {
+    if (!AC || amb) return;
+    amb = true;
+    try {
+      var src = AC.createBufferSource(); src.buffer = noiseBuf(4.0); src.loop = true;
+      var lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 0.7;
+      var g = AC.createGain(); g.gain.value = 0.022;
+      var lfo = AC.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.13;
+      var lfoG = AC.createGain(); lfoG.gain.value = 0.011;
+      lfo.connect(lfoG); lfoG.connect(g.gain); lfo.start();
+      src.connect(lp); lp.connect(g); g.connect(MG); src.start();
+
+      var w2 = AC.createBufferSource(); w2.buffer = noiseBuf(5.0); w2.loop = true;
+      var bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 330; bp.Q.value = 0.8;
+      var wg = AC.createGain(); wg.gain.value = 0.009;
+      w2.connect(bp); bp.connect(wg); wg.connect(MG); w2.start();
+
+      (function birdLoop() {
+        setTimeout(function () { if (AC) sfxBird(); birdLoop(); }, 6000 + Math.random() * 9000);
+      })();
+    } catch (e) {}
+  }
+
   // one mechanical click of the reel: drag clicker or gear tooth
   function sfxReelClick(vol, bright) {
     if (!AC) return;
@@ -1115,6 +1173,9 @@
   function closeShop() { shopEl.classList.remove('show'); }
   gearBtn.addEventListener('click', function (e) { e.stopPropagation(); openShop(); });
   document.getElementById('closeShop').addEventListener('click', closeShop);
+  var logBtnEl = document.getElementById('logBtn'), closeAlbEl = document.getElementById('closeAlbum');
+  if (logBtnEl) logBtnEl.addEventListener('click', function (ev) { ev.stopPropagation(); openAlbum(); });
+  if (closeAlbEl) closeAlbEl.addEventListener('click', function (ev) { ev.stopPropagation(); closeAlbum(); });
   renderShop();
 
   var hudCaught = document.getElementById('caught');
@@ -1156,7 +1217,7 @@
     S.state = 'cast';
     floatMesh.visible = true;
     setHint('');
-    audioInit(); whirrInit(); sfxWhoosh();
+    audioInit(); whirrInit(); ambInit(); sfxWhoosh();
   }
 
   function beginWait() {
@@ -1215,6 +1276,37 @@
     if (navigator.vibrate) { try { navigator.vibrate([20, 40, 20]); } catch (e) {} }
   }
 
+  var FLOG = {};
+  try { FLOG = JSON.parse(localStorage.getItem('fish_log') || '{}') || {}; } catch (e) { FLOG = {}; }
+  function saveLog() { try { localStorage.setItem('fish_log', JSON.stringify(FLOG)); } catch (e) {} }
+  function logFish(idx, w) {
+    var e = FLOG[idx] || { n: 0, b: 0 };
+    e.n++; if (w > e.b) e.b = w;
+    FLOG[idx] = e; saveLog();
+  }
+  function openAlbum() {
+    var body = document.getElementById('albumBody');
+    if (!body) return;
+    var total = 0, kinds = 0;
+    for (var k in FLOG) { if (FLOG[k] && FLOG[k].n) { total += FLOG[k].n; kinds++; } }
+    var html = '<div style="font-size:12.5px;opacity:.62;padding:2px 4px 12px">' +
+      'مسكت ' + total + ' سمكة من ' + kinds + ' نوع من ' + FISH_DATA.length + '</div>';
+    for (var i = 0; i < FISH_DATA.length; i++) {
+      var sp = FISH_DATA[i], e = FLOG[i];
+      var got = !!(e && e.n);
+      html += '<div class="fr' + (got ? '' : ' lock') + '">' +
+        '<div><div class="nm">' + sp.n + '</div>' +
+        '<div class="st">' + (sp.sci ? sp.sci + ' · ' : '') + (sp.w ? ('من ' + sp.w[0] + ' لـ ' + sp.w[1] + ' كجم') : '') + (sp.rar ? ' · ' + sp.rar : '') + '</div></div>' +
+        '<div class="rt">' + (got ? (e.b.toFixed(2) + ' كجم<br>' + e.n + ' مرة') : 'لسه') + '</div></div>';
+    }
+    body.innerHTML = html;
+    document.getElementById('album').classList.add('show');
+  }
+  function closeAlbum() {
+    var a = document.getElementById('album');
+    if (a) a.classList.remove('show');
+  }
+
   function endFight(win) {
     tensWrap.style.opacity = '0'; progWrap.style.opacity = '0';
     if (!win && liveFish) liveFish.visible = false;
@@ -1223,6 +1315,7 @@
       caught++;
       GEAR.addCoins(Math.round(currentFish.w * 12));
       if (currentFish.w > best) best = currentFish.w;
+      logFish(currentFish.idx, currentFish.w);
       try { localStorage.setItem('fish_caught', String(caught)); localStorage.setItem('fish_best', String(best)); } catch (e) {}
       cardTitle.textContent = 'مسكت سمكة!';
       cardBody.textContent = currentFish.n + ' · ' + currentFish.w.toFixed(2) + ' كجم\n' + currentFish.sci + ' · ' + currentFish.rar;
