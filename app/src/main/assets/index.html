@@ -1120,6 +1120,59 @@
   scene.add(fishSprite);
   var bodyMat = { color: { setHex: function () {} } };
 
+  // ---------- hotspots: where the fish actually live ----------
+  var SPOTS = [
+    { x: -4.2, z: -19.0, r: 4.4, s: 1.35, grp: 'small', n: 'أخشاب' },
+    { x:   0.6, z: -26.0, r: 6.0, s: 0.85, grp: 'any',   n: 'مياه مفتوحة' },
+    { x:  4.6, z: -21.0, r: 4.8, s: 1.30, grp: 'big',   n: 'صخور' }
+  ];
+  (function () {
+    var logMat = new THREE.MeshPhongMaterial({ color: 0x3b2a18, shininess: 6, specular: 0x1a1208 });
+    var lg = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 9), logMat);
+    lg.rotation.set(Math.PI / 2, 0, 0.42);
+    lg.position.set(SPOTS[0].x, 0.13, SPOTS[0].z);
+    scene.add(lg);
+    var br = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 2.4, 7), logMat);
+    br.rotation.set(0.4, 0, 1.1);
+    br.position.set(SPOTS[0].x + 1.6, 0.22, SPOTS[0].z - 1.2);
+    scene.add(br);
+
+    var padMat = new THREE.MeshLambertMaterial({ color: 0x2f6b3c });
+    for (var pd = 0; pd < 14; pd++) {
+      var a = Math.random() * Math.PI * 2, rr = Math.random() * 3.6;
+      var pad = new THREE.Mesh(new THREE.CircleGeometry(0.34 + Math.random() * 0.22, 9), padMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(SPOTS[1].x + Math.cos(a) * rr, 0.035, SPOTS[1].z + Math.sin(a) * rr);
+      scene.add(pad);
+    }
+
+    var rockMat2 = new THREE.MeshPhongMaterial({ color: 0x6d6f68, shininess: 8, specular: 0x2a2c28, flatShading: true });
+    for (var rk = 0; rk < 6; rk++) {
+      var a2 = Math.random() * Math.PI * 2, rr2 = Math.random() * 3.2;
+      var r2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + Math.random() * 0.7, 0), rockMat2);
+      r2.position.set(SPOTS[2].x + Math.cos(a2) * rr2, 0.24 + Math.random() * 0.22, SPOTS[2].z + Math.sin(a2) * rr2);
+      r2.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      r2.scale.y = 0.55 + Math.random() * 0.4;
+      scene.add(r2);
+    }
+  })();
+  function spotAt(x, z) {
+    var best = { score: 0.30, grp: 'any', n: '' };
+    for (var i = 0; i < SPOTS.length; i++) {
+      var sp = SPOTS[i];
+      var d = Math.sqrt((x - sp.x) * (x - sp.x) + (z - sp.z) * (z - sp.z));
+      var q = sp.s * Math.exp(-(d * d) / (2 * sp.r * sp.r));
+      if (q > best.score) best = { score: q, grp: sp.grp, n: sp.n };
+    }
+    return best;
+  }
+  function todBiteFactor() {
+    var nm = TOD ? TOD.name : '';
+    if (nm === 'الفجر' || nm === 'المغرب') return 1.30;
+    if (nm === 'الليل') return 0.78;
+    return 1.0;
+  }
+
   // ---------- state ----------
   var S = { state: 'idle', power: 0, chargeDir: 1, tension: 0, progress: 0, waitT: 0, biteT: 0, hold: false, t: 0 };
   var rodTip = new THREE.Vector3();
@@ -1279,7 +1332,9 @@
 
   function beginWait() {
     S.state = 'wait';
-    S.waitT = (2.2 + Math.random() * 5.0) / GEAR.bait().bite;
+    var sc = S.spot ? S.spot.score : 0.4;
+    var attract = (0.35 + 0.65 * Math.min(1.6, sc)) * GEAR.bait().bite * todBiteFactor();
+    S.waitT = (1.6 + Math.random() * 4.4) / Math.max(0.35, attract);
     ring.visible = false;
   }
 
@@ -1301,9 +1356,13 @@
   function pickSpecies() {
     var tot = 0, i;
     var bonus = 1 + GEAR.bait().rare * 1.6;
+    var grp = (S.spot && S.spot.grp) || 'any';
     var wts = [];
     for (i = 0; i < SPECIES.length; i++) {
       var wt = SPECIES[i].rw;
+      var top = SPECIES[i].w ? SPECIES[i].w[1] : 1;
+      if (grp === 'small') wt *= top <= 2.0 ? 2.6 : 0.45;
+      else if (grp === 'big') wt *= top >= 2.5 ? 2.4 : 0.55;
       if (SPECIES[i].rar === 'نادر' || SPECIES[i].rar === 'ملحمي' || SPECIES[i].rar === 'أسطوري') wt *= bonus;
       wts.push(wt); tot += wt;
     }
@@ -1488,7 +1547,10 @@
       floatPos.lerpVectors(castFrom, castTo, k);
       floatPos.y = 0.9 * Math.sin(k * Math.PI) + 0.02;
       if (k >= 1) {
-        casting = false; floatPos.copy(castTo); beginWait();
+        casting = false; floatPos.copy(castTo);
+        S.spot = spotAt(floatPos.x, floatPos.z);
+        if (S.spot.score > 1.05) setHint('المكان ده فيه سمك، استنى العضّة');
+        beginWait();
         splash(floatPos.x, 0.06, floatPos.z, 34, 0.85);
         ripple(floatPos.x, floatPos.z, 1.15);
         sfxSplash(0.9);
