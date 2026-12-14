@@ -2098,9 +2098,9 @@
   var schoolFish = [];
   var _schoolLoc = null;
   var SCHOOLS = [
-    { cx: -3.4, cz: -16.5, rad: 4.6, dep: 1.30, sp: 0.145, sc: 0.40, n: 5 },
-    { cx: 4.6, cz: -21.5, rad: 3.8, dep: 1.75, sp: -0.120, sc: 0.48, n: 4 },
-    { cx: 0.4, cz: -29.0, rad: 6.0, dep: 2.20, sp: 0.095, sc: 0.55, n: 4 }
+    { cx: -2.4, cz: -12.6, rad: 2.5, dep: 0.98, sp: 0.150, sc: 0.66, n: 7 },
+    { cx: 2.9, cz: -15.6, rad: 2.9, dep: 1.18, sp: -0.125, sc: 0.70, n: 6 },
+    { cx: -0.6, cz: -19.2, rad: 3.4, dep: 1.38, sp: 0.100, sc: 0.74, n: 6 }
   ];
   function rebuildSchool() {
     if (_schoolLoc === CUR_LOC && schoolFish.length) return;
@@ -2206,6 +2206,38 @@
     scene.add(rm);
     ripples.push({ m: rm, t: 0 });
   }
+  // faint shimmering patch that sits over a school while the float is near it
+  var hintTex = (function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    var cx = cv.getContext('2d');
+    cx.clearRect(0, 0, 256, 256);
+    for (var i = 0; i < 190; i++) {
+      var a = Math.random() * 6.2832, rr = Math.pow(Math.random(), 0.6) * 110;
+      var x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr;
+      var rad = 4 + Math.random() * 12;
+      var light = Math.random() < 0.5;
+      var g2 = cx.createRadialGradient(x, y, 0, x, y, rad);
+      g2.addColorStop(0, light ? 'rgba(228,250,255,0.17)' : 'rgba(18,56,72,0.20)');
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      cx.fillStyle = g2;
+      cx.beginPath(); cx.arc(x, y, rad, 0, 6.2832); cx.fill();
+    }
+    // soft round mask so the patch has no edge
+    cx.globalCompositeOperation = 'destination-in';
+    var mg = cx.createRadialGradient(128, 128, 20, 128, 128, 126);
+    mg.addColorStop(0, 'rgba(0,0,0,1)');
+    mg.addColorStop(0.62, 'rgba(0,0,0,0.72)');
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    cx.fillStyle = mg; cx.fillRect(0, 0, 256, 256);
+    return new THREE.CanvasTexture(cv);
+  })();
+  var hintGeo = new THREE.PlaneGeometry(1, 1);
+  hintGeo.rotateX(-Math.PI / 2);
+  var hintMesh = new THREE.Mesh(hintGeo, new THREE.MeshBasicMaterial({ map: hintTex, color: 0xbfe8f4, transparent: true, opacity: 0, depthWrite: false }));
+  hintMesh.position.set(0, 0.055, -12);
+  hintMesh.visible = false;
+  scene.add(hintMesh);
+
   var ripHead = 0, ripSlot = 0;
   function ripple(x, z, scale) {
     var o = ripples[ripHead % ripples.length]; ripHead++;
@@ -3447,7 +3479,7 @@
       sq.m.position.set(nx1, ty1, nz1);
       sq.m.rotation.set(Math.sin(S.t * 1.7 + sq.ph) * 0.05, sq.yaw, sq.roll * 0.45 + Math.sin(S.t * 2.6 + sq.ph) * 0.08);
       sq.mdl.rotation.y = Math.sin(S.t * 9.0 + sq.ph) * 0.17;
-      sq.m.visible = nz1 < -4.0 && nz1 > -52.0 && Math.abs(nx1) < 40.0;
+      sq.m.visible = nz1 < -4.0 && nz1 > -30.0 && Math.abs(nx1) < 16.0;
       if (sq.sh) {
         var shd = Math.max(0.25, -ty1);
         sq.sh.position.set(nx1, BED_Y + 0.04, nz1);
@@ -3455,6 +3487,41 @@
         sq.sh.scale.set(ss, 1, ss * 0.86);
         sq.sh.material.opacity = 0.34 / (1.0 + shd * 0.55);
         sq.sh.visible = sq.m.visible;
+      }
+    }
+
+    // occasional surface life from the school nearest the float
+    S.lifeT = (S.lifeT === undefined ? 1.6 : S.lifeT) - dt;
+    if (S.lifeT <= 0) {
+      S.lifeT = 2.2 + Math.random() * 4.8;
+      if (schoolFish.length) {
+        var lf = schoolFish[(Math.random() * schoolFish.length) | 0];
+        var lx = lf.m.position.x + (Math.random() - 0.5) * 0.8;
+        var lz = lf.m.position.z + (Math.random() - 0.5) * 0.8;
+        if (lz < -5.0 && lz > -26.0 && Math.abs(lx) < 14.0) {
+          ripple(lx, lz, 0.55 + Math.random() * 0.45);
+          if (Math.random() < 0.5) splash(lx, 0.04, lz, 6, 0.42);
+        }
+      }
+    }
+
+    // shimmering patch over the school closest to the float
+    if (hintMesh) {
+      var hx = 0, hz = -99, hd = 1e9;
+      for (var hi2 = 0; hi2 < SCHOOLS.length; hi2++) {
+        var scc = SCHOOLS[hi2];
+        var ddx = scc.cx - floatPos.x, ddz = scc.cz - floatPos.z;
+        var dd2 = Math.sqrt(ddx * ddx + ddz * ddz);
+        if (dd2 < hd) { hd = dd2; hx = scc.cx; hz = scc.cz; }
+      }
+      var hOn = Math.max(0, Math.min(1, (7.5 - hd) / 4.0));
+      hintMesh.visible = hOn > 0.01 && floatMesh.visible;
+      if (hintMesh.visible) {
+        hintMesh.position.set(hx, 0.055, hz);
+        var hs = (SCHOOLS[0].rad + 3.6) * (1.0 + 0.05 * Math.sin(S.t * 0.6));
+        hintMesh.scale.set(hs, 1, hs);
+        hintMesh.rotation.y = S.t * 0.05;
+        hintMesh.material.opacity = hOn * (0.34 + 0.10 * Math.sin(S.t * 1.3));
       }
     }
 
@@ -3513,7 +3580,7 @@
     S: S, doBite: doBite, hookFish: hookFish, endFight: endFight, gear: GEAR, gs: GEAR_S,
     shop: openShop, look: applyRodLook, rod: rod, lf: liveFish,
     get lf2() { return liveFish; },
-    cam: camera, float: floatPos, school: schoolFish,
+    cam: camera, float: floatPos, school: schoolFish, hint: hintMesh,
     view: function (v) { S.view = v; },
     place: function (x, z) { floatPos.set(x, 0.0, z); floatMesh.visible = true; },
     speciesIndex: function (n) { for (var i = 0; i < SPECIES.length; i++) if (SPECIES[i].n === n) return i; return 0; },
