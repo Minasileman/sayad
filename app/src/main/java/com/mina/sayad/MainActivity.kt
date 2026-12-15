@@ -761,7 +761,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val BUILD_TAG = "2.1.0"
+        const val BUILD_TAG = "2.2.0"
         const val VIRTUAL_HOST = "appassets.androidplatform.net"
         const val VIRTUAL_ORIGIN = "https://appassets.androidplatform.net"
         val RANGE: Regex = Regex("bytes=(\\d*)-(\\d*)")

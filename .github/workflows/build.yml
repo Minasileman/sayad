@@ -44,24 +44,27 @@ jobs:
 
       - name: Rename and checksum APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk sayad-2.1.0.apk
-          ls -l sayad-2.1.0.apk
-          sha256sum sayad-2.1.0.apk | tee sayad-2.1.0.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk sayad-2.2.0.apk
+          ls -l sayad-2.2.0.apk
+          sha256sum sayad-2.2.0.apk | tee sayad-2.2.0.apk.sha256
 
       - name: Upload APK as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sayad-2.1.0-apk
-          path: sayad-2.1.0.apk
+          name: sayad-2.2.0-apk
+          path: sayad-2.2.0.apk
 
       - name: Publish release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
-          name: صياد v2.1.0
+          tag_name: v2.2.0
+          name: صياد v2.2.0
           body: |
-            في الميه تلات أماكن سمك حقيقية (خشبة غرقانة شمال، ورق لوتس في النص، صخور يمين). العضّة بقت بتعتمد على المكان اللي بترمي فيه + نوع الطعم + وقت اليوم (الفجر والمغرب أعلى، الليل أقل)، والأنواع اللي بتطلع بتتغير حسب المكان (صغير عند الأخشاب، كبير عند الصخور).
-
-            التطبيق بيفتح على اللعبة على طول. لو حصلت مشكلة في التشغيل، بيعرض شاشة فيها السبب والتفاصيل بدل ما يقفل.
-          files: sayad-2.1.0.apk
+            - الدكان بقى بيفتح كل حاجة معاك فلوسها، مش بيقفلها عليك
+            - زرار الصوت بقى شغال وبيفتكر إنك كاتم
+            - الأرقام بقت بنفس الشكل في كل حتة
+            - مستوى الصياد بيتحدث على طول
+            - دوسة زيادة مبقتش تحرق الرمية
+            - الدفتر بقى عربي بس
+          files: sayad-2.2.0.apk
           fail_on_unmatched_files: true
